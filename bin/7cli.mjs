@@ -20,11 +20,21 @@ const yellow = (t) => ansi('33', t);
 const red = (t) => ansi('31', t);
 const NAME_PALETTE = ['36', '35', '33', '34', '96', '95'];
 
+function safeHttpUrl(u) {
+  if (typeof u !== 'string') return null;
+  try {
+    const parsed = new URL(u);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:' ? parsed.href : null;
+  } catch { return null; }
+}
+
 function nameColor(handle, isMe) {
-  if (isMe) return bold(green(`~${handle}`));
-  let h = 0;
-  for (let i = 0; i < handle.length; i++) h = (h * 31 + handle.charCodeAt(i)) >>> 0;
-  return bold(ansi(NAME_PALETTE[h % NAME_PALETTE.length], `~${handle}`));
+  const styled = isMe ? bold(green(`~${handle}`)) : (() => {
+    let h = 0;
+    for (let i = 0; i < handle.length; i++) h = (h * 31 + handle.charCodeAt(i)) >>> 0;
+    return bold(ansi(NAME_PALETTE[h % NAME_PALETTE.length], `~${handle}`));
+  })();
+  return osc8(`${HUB_URL.replace(/\/$/, '')}/u/${encodeURIComponent(handle)}`, styled, NO_COLOR);
 }
 
 function sanitize(s) {
@@ -35,14 +45,14 @@ function sanitize(s) {
     .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g, '');
 }
 
-function hexBadge(tag, hex) {
+function hexBadge(tag, hex, url) {
   const cleanTag = sanitize(tag).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 8);
   const label = `[${cleanTag}]`;
-  if (NO_COLOR || !hex || !/^#[0-9a-fA-F]{6}$/.test(hex)) return bold(label);
-  const r = parseInt(hex.slice(1, 3), 16);
-  const g = parseInt(hex.slice(3, 5), 16);
-  const b = parseInt(hex.slice(5, 7), 16);
-  return `\x1b[1;38;2;${r};${g};${b}m${label}\x1b[0m`;
+  const styled = (NO_COLOR || !hex || !/^#[0-9a-fA-F]{6}$/.test(hex))
+    ? bold(label)
+    : `\x1b[1;38;2;${parseInt(hex.slice(1, 3), 16)};${parseInt(hex.slice(3, 5), 16)};${parseInt(hex.slice(5, 7), 16)}m${label}\x1b[0m`;
+  const safe = safeHttpUrl(url);
+  return safe ? osc8(safe, styled, NO_COLOR) : styled;
 }
 
 function wrapText(text, width) {
@@ -241,7 +251,7 @@ async function main() {
     let speaker = '';
     if (!sameGroup) {
       const firstTag = (tagsByHandle.get(handle) || []).find((p) => p.tag);
-      const badge = firstTag ? hexBadge(firstTag.tag, firstTag.colour) + ' ' : '';
+      const badge = firstTag ? hexBadge(firstTag.tag, firstTag.colour, firstTag.url) + ' ' : '';
       speaker = ` ${badge}${nameColor(handle, handle === session.handle)}:`;
     }
     const firstPrefix = `${head}${speaker} `;
@@ -256,7 +266,12 @@ async function main() {
     let replyTag = '';
     if (m.reply_to_id) {
       const parent = chat.get(String(m.reply_to_id));
-      replyTag = parent ? dim(`↩ ~${authorOf(parent).handle}: `) : dim('↩ ');
+      if (parent) {
+        const ph = authorOf(parent).handle;
+        replyTag = dim('↩ ') + osc8(`${HUB_URL.replace(/\/$/, '')}/u/${encodeURIComponent(ph)}`, dim(`~${ph}`), NO_COLOR) + dim(': ');
+      } else {
+        replyTag = dim('↩ ');
+      }
     }
 
     const out = [];
@@ -354,7 +369,7 @@ async function main() {
   });
 
   console.log('');
-  console.log(`  ${bold('7CLI')} ${presenceOn ? hexBadge('7CLI', '#3f9c4b') : dim('[presence off]')}  ${dim('remilia.net global chat')}`);
+  console.log(`  ${bold('7CLI')} ${presenceOn ? hexBadge('7CLI', '#3f9c4b', `${HUB_URL.replace(/\/$/, '')}/p/7cli`) : dim('[presence off]')}  ${dim('remilia.net global chat')}`);
   console.log(`  ${dim(`Signed in as ~${session.handle} · /help for commands · /quit to leave`)}`);
   console.log('');
 
@@ -419,7 +434,7 @@ async function main() {
       await refreshTags();
       const active = [...tagsByHandle.entries()].filter(([, list]) => list.length);
       if (!active.length) writeLine(dim('  No live tags for recent chatters right now.'));
-      else writeLine(active.map(([h, list]) => `  ~${h} ${list.map((p) => hexBadge(p.tag, p.colour)).join(' ')}`).join('\n'));
+      else writeLine(active.map(([h, list]) => `  ${nameColor(h, h === session.handle)} ${list.map((p) => hexBadge(p.tag, p.colour, p.url)).join(' ')}`).join('\n'));
       return;
     }
     if (text === '/presence' || text === '/presence on' || text === '/presence off') {
