@@ -6,6 +6,19 @@ No dependencies. Node 20 or newer.
 
 ## Install and run
 
+**Linux / macOS (no git or npm required):**
+```sh
+curl -fsSL https://github.com/sneedragon/7cli/releases/latest/download/install.sh | sh
+7cli
+```
+
+**Windows (PowerShell):**
+```powershell
+irm https://github.com/sneedragon/7cli/releases/latest/download/install.ps1 | iex
+7cli
+```
+
+**Or via npm:**
 ```sh
 npm i -g github:sneedragon/7cli
 7cli
