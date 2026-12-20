@@ -325,14 +325,20 @@ async function main() {
     }
 
     const ping = !f.filtered && isForMe(m, handle);
-    const head = `${dim(fmtTime(ts))} ${dim(`#${n}`)}${ping ? ' ' + yellow('★') : ''}`;
+    const TAG_SLOT = 7; // fits up to 5-char tag + brackets, e.g. [Layer]
+    const head = `${dim(fmtTime(ts))} ${dim(`#${n}`.padEnd(4))}${ping ? yellow('★') + ' ' : ''}`;
     let speaker = '';
     if (f.filtered && f.mode === 'bible') {
-      speaker = ` ${dim('✝')} ${dim(f.verse[0])}:`;
+      speaker = ` ${' '.repeat(TAG_SLOT)} ${dim('✝')} ${dim(f.verse[0])}:`;
     } else if (!sameGroup) {
       const firstTag = (tagsByHandle.get(handle) || []).find((p) => p.tag);
-      const badge = firstTag ? hexBadge(firstTag.tag, firstTag.colour, firstTag.url) + ' ' : '';
-      speaker = ` ${badge}${f.filtered && f.mode === 'soft' ? dim(`~${handle}`) : nameColor(handle, handle === session.handle)}:`;
+      const cleanLen = firstTag ? sanitize(firstTag.tag).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 8).length + 2 : 0;
+      const badge = firstTag
+        ? hexBadge(firstTag.tag, firstTag.colour, firstTag.url) + ' '.repeat(Math.max(0, TAG_SLOT - cleanLen))
+        : ' '.repeat(TAG_SLOT);
+      speaker = ` ${badge} ${f.filtered && f.mode === 'soft' ? dim(`~${handle}`) : nameColor(handle, handle === session.handle)}:`;
+    } else {
+      speaker = ` ${' '.repeat(TAG_SLOT)}`;
     }
     const firstPrefix = `${head}${speaker} `;
 
