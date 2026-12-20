@@ -101,16 +101,23 @@ async function main() {
     console.log([
       '7cli — terminal client for remilia.net global chat (777.network)',
       '',
-      'Usage: 7cli [--logout] [--help]',
+      'Usage: 7cli [--no-presence] [--logout] [--help]',
+      '',
+      'Options:',
+      '  --no-presence     Hide your 7CLI tag and do not report live presence',
+      '  --logout          Sign out and remove saved session',
       '',
       'Environment:',
-      '  HUB_URL           Hub origin (default: https://sevensevenseven.net)',
-      '  REMILIA_API       Chat API base (default: https://www.remilia.net/api/v1)',
-      '  SEVENCLI_SESSION  Path to session file',
-      '  NO_COLOR          Disable ANSI colors',
+      '  HUB_URL               Hub origin (default: https://sevensevenseven.net)',
+      '  REMILIA_API           Chat API base (default: https://www.remilia.net/api/v1)',
+      '  SEVENCLI_SESSION      Path to session file',
+      '  SEVENCLI_NO_PRESENCE  Set to 1 to disable presence by default',
+      '  NO_COLOR              Disable ANSI colors',
     ].join('\n'));
     return;
   }
+
+  let presenceOn = !args.includes('--no-presence') && !args.includes('--silent') && process.env.SEVENCLI_NO_PRESENCE !== '1';
 
   if (args.includes('--logout')) {
     const s = loadSession(file);
@@ -128,7 +135,7 @@ async function main() {
 
   async function getAccessToken(fresh) {
     if (!fresh && cachedToken && tokenUntil - Date.now() > 60_000) return cachedToken;
-    const r = await hub.getToken(session.cliToken);
+    const r = await hub.getToken(session.cliToken, { silent: !presenceOn });
     if (r.status === 401) {
       clearSession(file);
       return null;
@@ -256,7 +263,7 @@ async function main() {
   });
 
   console.log('');
-  console.log(`${bold('7CLI')} ${hexBadge('7CLI', '#3f9c4b')} — remilia.net global chat`);
+  console.log(`${bold('7CLI')} ${presenceOn ? hexBadge('7CLI', '#3f9c4b') : dim('[presence off]')} — remilia.net global chat`);
   console.log(dim(`Signed in as ~${session.handle}. Type /help for commands, /quit to leave.`));
   console.log('');
 
@@ -264,7 +271,7 @@ async function main() {
   chat.start();
   rl.prompt();
 
-  const pingTimer = setInterval(() => { void hub.ping(session.cliToken); }, 60_000);
+  const pingTimer = setInterval(() => { if (presenceOn) void hub.ping(session.cliToken); }, 60_000);
   const tagTimer = setInterval(() => { void refreshTags(); }, 45_000);
 
   let exiting = false;
@@ -275,7 +282,7 @@ async function main() {
     clearInterval(tagTimer);
     chat.stop();
     rl.close();
-    await hub.leave(session.cliToken).catch(() => {});
+    if (presenceOn) await hub.leave(session.cliToken).catch(() => {});
     process.exit(code);
   }
 
@@ -298,6 +305,7 @@ async function main() {
         `  /react <n> <1-5|emoji> Toggle reaction (${EMOJI.map((e, i) => `${i + 1}=${e}`).join(' ')})`,
         '  /older                Load older messages',
         '  /who                  Show live game tags for recent chatters',
+        '  /presence [on|off]    Toggle live 7CLI tag and user count',
         '  /roll [max]           Roll 1..max (default 100)',
         '  /flip                 Flip a coin',
         '  /shrug [text]         Append ¯\\_(ツ)_/¯',
@@ -316,6 +324,18 @@ async function main() {
       const active = [...tagsByHandle.entries()].filter(([, list]) => list.length);
       if (!active.length) writeLine(dim('No live tags for recent chatters right now.'));
       else writeLine(active.map(([h, list]) => `  ~${h} ${list.map((p) => hexBadge(p.tag, p.colour)).join(' ')}`).join('\n'));
+      return;
+    }
+    if (text === '/presence' || text === '/presence on' || text === '/presence off') {
+      const next = text === '/presence on' ? true : text === '/presence off' ? false : !presenceOn;
+      presenceOn = next;
+      if (presenceOn) {
+        await hub.ping(session.cliToken);
+        writeLine(green('Presence on (7CLI tag and live count active).'));
+      } else {
+        await hub.leave(session.cliToken);
+        writeLine(dim('Presence off (7CLI tag hidden, not counted).'));
+      }
       return;
     }
     if (text === '/logout') {
@@ -346,7 +366,7 @@ async function main() {
       const already = !!(msg?.reactions || []).find((r) => r.emoji === emoji && r.mine);
       const res = await chat.react(targetId, emoji, !already);
       if (!res.ok) writeLine(red(`Reaction failed (${res.status || 'network'}).`));
-      else void hub.react(session.cliToken, targetId, emoji, !already);
+      else if (presenceOn) void hub.react(session.cliToken, targetId, emoji, !already);
       return;
     }
 
