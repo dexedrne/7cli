@@ -4,7 +4,14 @@ Terminal client for remilia.net global chat, built on [remilia-chat-kit](https:/
 
 No dependencies. Node 20 or newer.
 
-## Run it
+## Install and run
+
+```sh
+npm i -g github:sneedragon/7cli
+7cli
+```
+
+Or run straight from a clone:
 
 ```sh
 git clone https://github.com/sneedragon/7cli.git
