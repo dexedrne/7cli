@@ -333,10 +333,14 @@ async function main() {
       speaker = ` ${' '.repeat(TAG_SLOT)} ${dim('✝')} ${dim(f.verse[0])}:`;
     } else if (!sameGroup) {
       const tags = (tagsByHandle.get(handle) || []).filter((p) => p.tag);
-      const rendered = tags.map((p) => hexBadge(p.tag, p.colour, p.url)).join(' ');
-      const visLen = tags.reduce((acc, p, i) => acc + (i ? 1 : 0) + sanitize(p.tag).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 8).length + 2, 0);
-      const badge = tags.length ? rendered + ' '.repeat(Math.max(0, TAG_SLOT - visLen)) : ' '.repeat(TAG_SLOT);
-      speaker = ` ${badge} ${f.filtered && f.mode === 'soft' ? dim(`~${handle}`) : nameColor(handle, handle === session.handle)}:`;
+      const first = tags[0] || null;
+      const rest = tags.slice(1);
+      const firstLen = first ? sanitize(first.tag).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 8).length + 2 : 0;
+      const badge = first
+        ? hexBadge(first.tag, first.colour, first.url) + ' '.repeat(Math.max(0, TAG_SLOT - firstLen))
+        : ' '.repeat(TAG_SLOT);
+      const extra = rest.length ? ' ' + rest.map((p) => hexBadge(p.tag, p.colour, p.url)).join(' ') : '';
+      speaker = ` ${badge} ${f.filtered && f.mode === 'soft' ? dim(`~${handle}`) : nameColor(handle, handle === session.handle)}${extra}:`;
     } else {
       speaker = ` ${' '.repeat(TAG_SLOT)}`;
     }
