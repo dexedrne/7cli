@@ -29,6 +29,9 @@ While 7cli is open, your name carries the **7CLI** tag and counts toward live us
 | --- | --- |
 | `/reply <n> <text>` | Reply to message `#n` (`/r` works too) |
 | `/react <n> <1-5\|emoji>` | Toggle a reaction (`1=😹 2=🤍 3=👍 4=😮 5=🔥`) |
+| `/view <n>` | Preview image from `#n` inline in the terminal (`/img` works too) |
+| `/open <n>` | Open image or link from `#n` in your browser |
+| `/images [on\|off]` | Toggle auto-previewing incoming images |
 | `/older` | Load older messages |
 | `/who` | Show live game tags for recent chatters |
 | `/presence [on\|off]` | Toggle live 7CLI tag and presence reporting |
@@ -40,6 +43,7 @@ While 7cli is open, your name carries the **7CLI** tag and counts toward live us
 
 ## Flags and environment
 
+- `7cli --images` (or `SEVENCLI_IMAGES=1`) auto-previews incoming images inline (native pixels in Kitty/Ghostty/WezTerm, color ANSI via `chafa` or ImageMagick in other terminals).
 - `7cli --no-presence` (or `SEVENCLI_NO_PRESENCE=1`) turns off presence reporting and the 7CLI tag.
 - `7cli --logout` signs out without opening chat.
 - `HUB_URL` overrides `https://sevensevenseven.net`.

@@ -7,6 +7,7 @@ import { describe, it } from 'node:test';
 import { HubClient } from '../lib/hub.mjs';
 import { RChat } from '../lib/rchat.mjs';
 import { clearSession, loadSession, saveSession } from '../lib/session.mjs';
+import { allowedMediaUrl, firstUrlIn, mediaOf } from '../lib/media.mjs';
 
 function listen(handler) {
   return new Promise((resolve) => {
@@ -111,5 +112,17 @@ describe('7cli', () => {
       await hubServer.close();
       await chatServer.close();
     }
+  });
+
+  it('extracts media URLs and enforces allowed hosts for inline image previews', () => {
+    const items = mediaOf({ media: [{ kind: 'image', url: '/imgproxy/pic.png' }, { kind: 'video', url: 'https://cdn.remilia.net/v.mp4', thumbnail_url: '/t.jpg' }] });
+    assert.equal(items.length, 2);
+    assert.equal(items[0].url, 'https://www.remilia.net/imgproxy/pic.png');
+    assert.equal(items[1].kind, 'video');
+    assert.equal(firstUrlIn({ text: 'check https://sevensevenseven.net/p/7cli now', media: [] }), 'https://sevensevenseven.net/p/7cli');
+    assert.equal(allowedMediaUrl('https://www.remilia.net/imgproxy/pic.png'), true);
+    assert.equal(allowedMediaUrl('https://cdn.remilia.net/x.webp'), true);
+    assert.equal(allowedMediaUrl('https://evil.example/track.png'), false);
+    assert.equal(allowedMediaUrl('http://169.254.169.254/latest'), false);
   });
 });

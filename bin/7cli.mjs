@@ -4,9 +4,11 @@ import { spawn } from 'node:child_process';
 import { RChat, EMOJI } from '../lib/rchat.mjs';
 import { HubClient } from '../lib/hub.mjs';
 import { clearSession, loadSession, saveSession, sessionPath } from '../lib/session.mjs';
+import { firstUrlIn, mediaOf, osc8, renderImage } from '../lib/media.mjs';
 
 const HUB_URL = process.env.HUB_URL || 'https://sevensevenseven.net';
 const API_URL = process.env.REMILIA_API || 'https://www.remilia.net/api/v1';
+const SITE_URL = (() => { try { return new URL(API_URL).origin; } catch { return 'https://www.remilia.net'; } })();
 const NO_COLOR = !!process.env.NO_COLOR || !process.stdout.isTTY;
 
 const ansi = (code, text) => (NO_COLOR ? text : `\x1b[${code}m${text}\x1b[0m`);
@@ -16,9 +18,16 @@ const cyan = (t) => ansi('36', t);
 const green = (t) => ansi('32', t);
 const yellow = (t) => ansi('33', t);
 const red = (t) => ansi('31', t);
+const NAME_PALETTE = ['36', '35', '33', '34', '96', '95'];
+
+function nameColor(handle, isMe) {
+  if (isMe) return bold(green(`~${handle}`));
+  let h = 0;
+  for (let i = 0; i < handle.length; i++) h = (h * 31 + handle.charCodeAt(i)) >>> 0;
+  return bold(ansi(NAME_PALETTE[h % NAME_PALETTE.length], `~${handle}`));
+}
 
 function sanitize(s) {
-  // Strip ANSI escape sequences and C0/C1 control characters (keep \n and \t) so chat messages cannot inject terminal codes
   return String(s ?? '')
     .replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, '')
     .replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, '')
@@ -36,6 +45,22 @@ function hexBadge(tag, hex) {
   return `\x1b[1;38;2;${r};${g};${b}m${label}\x1b[0m`;
 }
 
+function wrapText(text, width) {
+  const out = [];
+  for (const rawLine of text.split(/\r?\n/)) {
+    if (!rawLine) { out.push(''); continue; }
+    let line = rawLine;
+    while (line.length > width) {
+      let cut = line.lastIndexOf(' ', width);
+      if (cut < Math.floor(width * 0.4)) cut = width;
+      out.push(line.slice(0, cut).trimEnd());
+      line = line.slice(cut).trimStart();
+    }
+    out.push(line);
+  }
+  return out;
+}
+
 function openBrowser(url) {
   const cmd = process.platform === 'darwin' ? ['open', [url]]
     : process.platform === 'win32' ? ['cmd', ['/c', 'start', '', url]]
@@ -47,8 +72,14 @@ function openBrowser(url) {
   } catch {}
 }
 
+function msOf(ts) {
+  if (typeof ts === 'number') return ts < 1e12 ? ts * 1000 : ts;
+  const t = Date.parse(ts);
+  return Number.isNaN(t) ? 0 : t;
+}
+
 function fmtTime(ts) {
-  const d = new Date(typeof ts === 'number' ? (ts < 1e12 ? ts * 1000 : ts) : ts);
+  const d = new Date(msOf(ts));
   if (Number.isNaN(d.getTime())) return '??:??';
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 }
@@ -101,9 +132,10 @@ async function main() {
     console.log([
       '7cli — terminal client for remilia.net global chat (777.network)',
       '',
-      'Usage: 7cli [--no-presence] [--logout] [--help]',
+      'Usage: 7cli [--images] [--no-presence] [--logout] [--help]',
       '',
       'Options:',
+      '  --images          Auto-preview incoming images inline in the terminal',
       '  --no-presence     Hide your 7CLI tag and do not report live presence',
       '  --logout          Sign out and remove saved session',
       '',
@@ -112,12 +144,14 @@ async function main() {
       '  REMILIA_API           Chat API base (default: https://www.remilia.net/api/v1)',
       '  SEVENCLI_SESSION      Path to session file',
       '  SEVENCLI_NO_PRESENCE  Set to 1 to disable presence by default',
+      '  SEVENCLI_IMAGES       Set to 1 to auto-preview images by default',
       '  NO_COLOR              Disable ANSI colors',
     ].join('\n'));
     return;
   }
 
   let presenceOn = !args.includes('--no-presence') && !args.includes('--silent') && process.env.SEVENCLI_NO_PRESENCE !== '1';
+  let autoImages = args.includes('--images') || process.env.SEVENCLI_IMAGES === '1';
 
   if (args.includes('--logout')) {
     const s = loadSession(file);
@@ -150,7 +184,6 @@ async function main() {
     return cachedToken;
   }
 
-  // Verify session before entering chat UI
   const initial = await getAccessToken(true);
   if (!initial) {
     console.log(yellow('Saved sign-in expired. Signing in again...'));
@@ -167,6 +200,8 @@ async function main() {
   let seq = 0;
   const tagsByHandle = new Map();
   const seenHandles = new Set([session.handle]);
+  let lastSpeaker = null;
+  let lastSpeakerAt = 0;
 
   function writeLine(text) {
     if (process.stdout.isTTY) {
@@ -188,34 +223,83 @@ async function main() {
     return n;
   }
 
-  function formatLine(m) {
+  const GUTTER = '       ';
+  const wrapWidth = () => Math.max(40, (process.stdout.columns || 80) - 9);
+
+  function formatBlock(m, { forceHeader = false } = {}) {
     const n = numberOf(m.id);
     const { handle } = authorOf(m);
     seenHandles.add(handle);
-    const badges = (tagsByHandle.get(handle) || [])
-      .filter((p) => p.tag)
-      .map((p) => hexBadge(p.tag, p.colour))
-      .join(' ');
-    const who = handle === session.handle ? green(`~${handle}`) : cyan(`~${handle}`);
-    const prefix = `${dim(`#${n}`)} ${dim(fmtTime(m.created_at))} ${badges ? badges + ' ' : ''}${who}:`;
-    let reply = '';
+    const ts = msOf(m.created_at);
+    const sameGroup = !forceHeader && lastSpeaker === handle && ts - lastSpeakerAt >= 0 && ts - lastSpeakerAt < 5 * 60_000;
+    const out = [];
+
+    if (!sameGroup) {
+      if (lastSpeaker !== null && !forceHeader) out.push('');
+      const badges = (tagsByHandle.get(handle) || [])
+        .filter((p) => p.tag)
+        .map((p) => hexBadge(p.tag, p.colour))
+        .join(' ');
+      out.push(`  ${dim(fmtTime(ts))}  ${nameColor(handle, handle === session.handle)}${badges ? ' ' + badges : ''}`);
+    }
+    if (!forceHeader) {
+      lastSpeaker = handle;
+      lastSpeakerAt = ts;
+    }
+
     if (m.reply_to_id) {
       const parent = chat.get(String(m.reply_to_id));
       if (parent) {
         const ph = authorOf(parent).handle;
-        const rawParent = sanitize(parent.text || '').replace(/\s+/g, ' ');
-        const snip = rawParent.slice(0, 40);
-        reply = dim(` [↩ ~${ph}: ${snip}${rawParent.length > 40 ? '…' : ''}]`);
+        const rawParent = sanitize(parent.text || '').replace(/\s+/g, ' ').trim();
+        const snip = rawParent ? rawParent.slice(0, 56) + (rawParent.length > 56 ? '…' : '') : '[media]';
+        out.push(`${GUTTER}${dim(`↳ ~${ph}: ${snip}`)}`);
       } else {
-        reply = dim(' [↩ reply]');
+        out.push(`${GUTTER}${dim('↳ reply')}`);
       }
     }
-    const reacts = (m.reactions || []).length
-      ? ' ' + m.reactions.map((r) => `${r.emoji}${r.count}`).join(' ')
-      : '';
+
+    const numCol = dim(`#${n}`.padStart(5)) + '  ';
+    const cleanBody = sanitize(m.text || '').trim();
+    const media = mediaOf(m, SITE_URL);
     const edited = m.edited_at ? dim(' (edited)') : '';
-    const body = sanitize(m.text || '').replace(/\r?\n/g, '\n    ');
-    return `${prefix}${reply} ${body}${edited}${reacts}`;
+    const reacts = (m.reactions || []).length
+      ? '  ' + m.reactions.map((r) => `${r.emoji} ${r.count}`).join('  ')
+      : '';
+
+    if (cleanBody) {
+      const wrapped = wrapText(cleanBody, wrapWidth());
+      for (let i = 0; i < wrapped.length; i++) {
+        const isLast = i === wrapped.length - 1;
+        out.push(`${i === 0 ? numCol : GUTTER}${wrapped[i]}${isLast ? edited + (media.length ? '' : reacts) : ''}`);
+      }
+    }
+
+    for (let i = 0; i < media.length; i++) {
+      const item = media[i];
+      const tag = item.kind === 'video' ? yellow('[video]') : cyan('[image]');
+      const link = osc8(item.url, dim(item.url), NO_COLOR);
+      const hint = i === 0 ? dim(`  (/view ${n} · /open ${n})`) : '';
+      const prefix = !cleanBody && i === 0 ? numCol : GUTTER;
+      const tail = i === media.length - 1 ? reacts : '';
+      out.push(`${prefix}${tag} ${link}${hint}${tail}`);
+    }
+
+    if (!cleanBody && !media.length) {
+      out.push(`${numCol}${dim('(empty)')}${edited}${reacts}`);
+    }
+
+    return { text: out.join('\n'), media, n };
+  }
+
+  async function previewMessageImages(m, n) {
+    const media = mediaOf(m, SITE_URL);
+    if (!media.length) return false;
+    const img = media.find((x) => x.kind === 'image') || media[0];
+    const r = await renderImage(img.thumb || img.url, { apiBase: API_URL, cols: Math.min(44, wrapWidth()), noColor: NO_COLOR });
+    if (r.ok) writeLine(r.output);
+    else writeLine(`${GUTTER}${dim(`preview #${n}: ${r.error}`)}`);
+    return true;
   }
 
   async function refreshTags() {
@@ -247,24 +331,38 @@ async function main() {
   chat.on('add', async (lines, older) => {
     for (const m of lines) seenHandles.add(authorOf(m).handle);
     if (tagsByHandle.size === 0) await refreshTags();
-    if (older) writeLine(dim('--- older messages ---'));
-    for (const m of lines) writeLine(formatLine(m));
-    if (older) writeLine(dim('--- end older ---'));
+    if (older) {
+      lastSpeaker = null;
+      writeLine(dim('  ─── older messages ───'));
+    }
+    for (const m of lines) {
+      const block = formatBlock(m);
+      writeLine(block.text);
+      if (autoImages && !older && block.media.length) {
+        await previewMessageImages(m, block.n);
+      }
+    }
+    if (older) {
+      lastSpeaker = null;
+      writeLine(dim('  ─── end older ───'));
+    }
   });
 
   chat.on('change', (m) => {
     const n = numById.get(m.id);
-    if (n) writeLine(dim(`[updated #${n}] `) + formatLine(m));
+    if (!n) return;
+    const block = formatBlock(m, { forceHeader: true });
+    writeLine(dim(`  [updated #${n}]`) + '\n' + block.text);
   });
 
   chat.on('remove', (id) => {
     const n = numById.get(id);
-    if (n) writeLine(dim(`[deleted #${n}]`));
+    if (n) writeLine(dim(`  [deleted #${n}]`));
   });
 
   console.log('');
-  console.log(`${bold('7CLI')} ${presenceOn ? hexBadge('7CLI', '#3f9c4b') : dim('[presence off]')} — remilia.net global chat`);
-  console.log(dim(`Signed in as ~${session.handle}. Type /help for commands, /quit to leave.`));
+  console.log(`  ${bold('7CLI')} ${presenceOn ? hexBadge('7CLI', '#3f9c4b') : dim('[presence off]')}  ${dim('remilia.net global chat')}`);
+  console.log(`  ${dim(`Signed in as ~${session.handle} · /help for commands · /quit to leave`)}`);
   console.log('');
 
   await refreshTags();
@@ -300,78 +398,111 @@ async function main() {
     }
     if (text === '/help' || text === '/h') {
       writeLine([
-        bold('Commands:'),
-        '  /reply <n> <text>     Reply to message #n (alias: /r)',
+        '',
+        bold('  Commands:'),
+        '  /reply <n> <text>      Reply to message #n (alias: /r)',
         `  /react <n> <1-5|emoji> Toggle reaction (${EMOJI.map((e, i) => `${i + 1}=${e}`).join(' ')})`,
-        '  /older                Load older messages',
-        '  /who                  Show live game tags for recent chatters',
-        '  /presence [on|off]    Toggle live 7CLI tag and user count',
-        '  /roll [max]           Roll 1..max (default 100)',
-        '  /flip                 Flip a coin',
-        '  /shrug [text]         Append ¯\\_(ツ)_/¯',
-        '  /logout               Sign out and remove saved session',
-        '  /quit                 Leave chat and clear 7CLI tag',
+        '  /view <n>              Preview image from #n inline (alias: /img)',
+        '  /open <n>              Open image/link from #n in browser',
+        '  /images [on|off]       Toggle auto-previewing incoming images',
+        '  /older                 Load older messages',
+        '  /who                   Show live game tags for recent chatters',
+        '  /presence [on|off]     Toggle live 7CLI tag and user count',
+        '  /roll [max]            Roll 1..max (default 100)',
+        '  /flip                  Flip a coin',
+        '  /shrug [text]          Append ¯\\_(ツ)_/¯',
+        '  /logout                Sign out and remove saved session',
+        '  /quit                  Leave chat and clear 7CLI tag',
+        '',
       ].join('\n'));
       return;
     }
     if (text === '/older') {
       const n = await chat.older();
-      if (!n) writeLine(dim('No older messages.'));
+      if (!n) writeLine(dim('  No older messages.'));
       return;
     }
     if (text === '/who') {
       await refreshTags();
       const active = [...tagsByHandle.entries()].filter(([, list]) => list.length);
-      if (!active.length) writeLine(dim('No live tags for recent chatters right now.'));
+      if (!active.length) writeLine(dim('  No live tags for recent chatters right now.'));
       else writeLine(active.map(([h, list]) => `  ~${h} ${list.map((p) => hexBadge(p.tag, p.colour)).join(' ')}`).join('\n'));
       return;
     }
     if (text === '/presence' || text === '/presence on' || text === '/presence off') {
-      const next = text === '/presence on' ? true : text === '/presence off' ? false : !presenceOn;
-      presenceOn = next;
+      presenceOn = text === '/presence on' ? true : text === '/presence off' ? false : !presenceOn;
       if (presenceOn) {
         await hub.ping(session.cliToken);
-        writeLine(green('Presence on (7CLI tag and live count active).'));
+        writeLine(green('  Presence on (7CLI tag and live count active).'));
       } else {
         await hub.leave(session.cliToken);
-        writeLine(dim('Presence off (7CLI tag hidden, not counted).'));
+        writeLine(dim('  Presence off (7CLI tag hidden, not counted).'));
       }
+      return;
+    }
+    if (text === '/images' || text === '/images on' || text === '/images off') {
+      autoImages = text === '/images on' ? true : text === '/images off' ? false : !autoImages;
+      writeLine(autoImages ? green('  Inline image previews on.') : dim('  Inline image previews off (use /view <n>).'));
       return;
     }
     if (text === '/logout') {
       await hub.logout(session.cliToken);
       clearSession(file);
-      writeLine('Signed out.');
+      writeLine('  Signed out.');
       await shutdown(0);
+      return;
+    }
+
+    const view = /^\/(?:view|img)\s+#?(\d+)$/.exec(text);
+    if (view) {
+      const n = parseInt(view[1], 10);
+      const targetId = idByNum.get(n);
+      const msg = targetId ? chat.get(targetId) : null;
+      if (!msg) { writeLine(yellow(`  No message #${n}.`)); return; }
+      const had = await previewMessageImages(msg, n);
+      if (!had) writeLine(dim(`  No image on #${n}.`));
+      return;
+    }
+
+    const open = /^\/open\s+#?(\d+)$/.exec(text);
+    if (open) {
+      const n = parseInt(open[1], 10);
+      const targetId = idByNum.get(n);
+      const msg = targetId ? chat.get(targetId) : null;
+      if (!msg) { writeLine(yellow(`  No message #${n}.`)); return; }
+      const url = firstUrlIn(msg, SITE_URL);
+      if (!url) { writeLine(dim(`  No image or link on #${n}.`)); return; }
+      openBrowser(url);
+      writeLine(dim(`  Opened ${url}`));
       return;
     }
 
     const rep = /^\/r(?:eply)?\s+#?(\d+)\s+(.+)$/s.exec(text);
     if (rep) {
       const targetId = idByNum.get(parseInt(rep[1], 10));
-      if (!targetId) { writeLine(yellow(`No message #${rep[1]}.`)); return; }
+      if (!targetId) { writeLine(yellow(`  No message #${rep[1]}.`)); return; }
       const res = await chat.send(rep[2], targetId, { handle: session.handle, display_name: session.name });
-      if (!res.ok) writeLine(red(`Send failed (${res.status || 'network'}).`));
+      if (!res.ok) writeLine(red(`  Send failed (${res.status || 'network'}).`));
       return;
     }
 
     const rx = /^\/react\s+#?(\d+)\s+(\S+)$/.exec(text);
     if (rx) {
       const targetId = idByNum.get(parseInt(rx[1], 10));
-      if (!targetId) { writeLine(yellow(`No message #${rx[1]}.`)); return; }
+      if (!targetId) { writeLine(yellow(`  No message #${rx[1]}.`)); return; }
       const idx = parseInt(rx[2], 10);
       const emoji = idx >= 1 && idx <= EMOJI.length ? EMOJI[idx - 1] : rx[2];
-      if (!EMOJI.includes(emoji)) { writeLine(yellow(`Use 1-5 or one of: ${EMOJI.join(' ')}`)); return; }
+      if (!EMOJI.includes(emoji)) { writeLine(yellow(`  Use 1-5 or one of: ${EMOJI.join(' ')}`)); return; }
       const msg = chat.get(targetId);
       const already = !!(msg?.reactions || []).find((r) => r.emoji === emoji && r.mine);
       const res = await chat.react(targetId, emoji, !already);
-      if (!res.ok) writeLine(red(`Reaction failed (${res.status || 'network'}).`));
+      if (!res.ok) writeLine(red(`  Reaction failed (${res.status || 'network'}).`));
       else if (presenceOn) void hub.react(session.cliToken, targetId, emoji, !already);
       return;
     }
 
     const res = await chat.send(text, null, { handle: session.handle, display_name: session.name });
-    if (!res.ok) writeLine(red(`Send failed (${res.status || 'network'}).`));
+    if (!res.ok) writeLine(red(`  Send failed (${res.status || 'network'}).`));
     rl.prompt();
   });
 }
