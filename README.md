@@ -40,7 +40,8 @@ While 7cli is open, your name carries the **7CLI** tag and counts toward live us
 | `/poke <handle>` | Poke someone on remilia.net |
 | `/friend <handle>` / `/accept <handle>` | Send or accept a friend request |
 | `/trophy [handle]` | View BeetleGame trophy shelf inline (`/beetle` works too) |
-| `/claim` | Open remilia.net in browser to claim BeetleGame |
+| `/claim` / `/hunt` | Claim Beetle / Beetle Hunt |
+| `/ubc` / `/junk` / `/cd` | Claim UBC cheese / Junk Faucet / show cooldowns |
 | `/mute <user\|#n> [mode]` | Mute user (`hide`, `soft`, `milady`, `coal`, `bible`) |
 | `/unmute <user>` | Unmute user |
 | `/block [-w] <word>` | Block keyword (`-w` for whole word) |

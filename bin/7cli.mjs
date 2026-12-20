@@ -230,7 +230,8 @@ async function main() {
 
   const ALL_CMDS = [
     '/help', '/reply', '/react', '/jump', '/view', '/open', '/images', '/older', '/who',
-    '/find', '/u', '/poke', '/friend', '/accept', '/trophy', '/beetle', '/claim',
+    '/find', '/u', '/poke', '/friend', '/accept', '/trophy', '/beetle',
+    '/claim', '/hunt', '/ubc', '/cheese', '/junk', '/faucet', '/cd', '/cooldowns',
     '/mute', '/unmute', '/muted', '/block', '/unblock', '/peek', '/filter', '/pause',
     '/mute-files', '/export', '/import', '/alert', '/bell', '/notify', '/log',
     '/presence', '/roll', '/flip', '/shrug', '/logout', '/quit',
@@ -529,7 +530,8 @@ async function main() {
         '  /poke <handle>         Poke someone on remilia.net',
         '  /friend | /accept <u>  Send or accept a friend request',
         '  /trophy [handle]       View BeetleGame trophy shelf (alias: /beetle)',
-        '  /claim                 Open remilia.net in browser to claim BeetleGame',
+        '  /claim | /hunt         Claim Beetle | Beetle Hunt',
+        '  /ubc | /junk | /cd     Claim UBC cheese | Junk Faucet | show cooldowns',
         '  /older | /who          Load older messages | show live game tags',
         '  /roll [max] | /flip | /shrug [text]',
         '',
@@ -848,10 +850,74 @@ async function main() {
       return;
     }
 
-    if (text === '/claim') {
-      const url = `${SITE_URL}/`;
-      openBrowser(url);
-      writeLine(dim(`  Opened ${url} (remilia.net's public OAuth API has no beetle claim endpoint).`));
+    const fmtCd = (ms) => {
+      if (!ms || ms <= 0) return green('ready');
+      const s = Math.ceil(ms / 1000);
+      const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
+      return yellow([h && `${h}h`, m && `${m}m`, (sec || (!h && !m)) && `${sec}s`].filter(Boolean).join(' '));
+    };
+
+    const prettyItem = (k) => String(k).replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+
+    async function runBeetleAction(v1Action, label) {
+      const before = await chat.call('GET', '/me/beetle');
+      const invBefore = (before.ok && before.data?.inventory) || {};
+      const r = await chat.call('POST', `/me/beetle/actions/${v1Action}`, {});
+      if (!r.ok) {
+        const err = r.data?.error || r.data || {};
+        if (err.code === 'insufficient_scope' || r.status === 403) {
+          writeLine(yellow('  Missing beetle scope — run /logout and sign in again.'));
+        } else if (err.cooldownMs > 0) {
+          writeLine(yellow(`  ${label} on cooldown — ${fmtCd(err.cooldownMs)} remaining.`));
+        } else {
+          writeLine(yellow(`  ${err.message || `${label} failed (${r.status || 'network'}).`}`));
+        }
+        return;
+      }
+      const d = r.data || {};
+      if (d.success === false) {
+        if (d.cooldownMs > 0) writeLine(yellow(`  ${label} on cooldown — ${fmtCd(d.cooldownMs)} remaining.`));
+        else writeLine(yellow(`  ${d.message || `${label} failed.`}`));
+        return;
+      }
+      if (v1Action === 'claim-cheese') {
+        const res = d.result || d;
+        const streak = res.streak != null ? ` · 🔥 Streak ${res.streak}` : '';
+        const cheese = res.cheese != null ? ` +${res.cheese} cheese` : '';
+        writeLine(green(`  ✓ ${label}${cheese}${streak}`));
+        return;
+      }
+      const after = await chat.call('GET', '/me/beetle');
+      const invAfter = (after.ok && after.data?.inventory) || {};
+      const gained = Object.keys(invAfter)
+        .filter((k) => (invAfter[k] || 0) - (invBefore[k] || 0) > 0)
+        .map((k) => {
+          const diff = (invAfter[k] || 0) - (invBefore[k] || 0);
+          return diff > 1 ? `${prettyItem(k)} ×${diff}` : prettyItem(k);
+        });
+      if (gained.length) writeLine(green(`  ✓ ${label} — ${gained.join(', ')}`));
+      else if (v1Action === 'hunt') writeLine(dim(`  ✓ ${label} — no beetles this time`));
+      else writeLine(green(`  ✓ ${label}`));
+    }
+
+    if (text === '/claim') { await runBeetleAction('catch', 'Claim Beetle'); return; }
+    if (text === '/hunt') { await runBeetleAction('hunt', 'Beetle Hunt'); return; }
+    if (text === '/ubc' || text === '/cheese') { await runBeetleAction('claim-cheese', 'Claim UBC'); return; }
+    if (text === '/junk' || text === '/faucet') { await runBeetleAction('claim-junk', 'Junk Faucet'); return; }
+    if (text === '/cd' || text === '/cooldowns') {
+      const r = await chat.call('GET', '/me/beetle');
+      if (!r.ok) {
+        writeLine(r.status === 403 ? yellow('  Missing beetle scope — run /logout and sign in again.') : red(`  Could not load beetle status (${r.status || 'network'}).`));
+        return;
+      }
+      const cds = r.data?.cooldowns || {};
+      writeLine([
+        `  ${bold('BeetleGame cooldowns:')}`,
+        `  /claim  ${fmtCd(cds.catchBeetle)}`,
+        `  /hunt   ${fmtCd(cds.beetleHunt)}`,
+        `  /ubc    ${fmtCd(cds.claimUBC)}`,
+        `  /junk   ${fmtCd(cds.junkFaucet)}`,
+      ].join('\n'));
       return;
     }
 

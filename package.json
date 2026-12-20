@@ -1,6 +1,6 @@
 {
   "name": "7cli",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Terminal client for remilia.net global chat, connected to 777.network with the 7CLI tag.",
   "type": "module",
   "license": "MIT",
