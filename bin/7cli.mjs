@@ -223,14 +223,8 @@ async function main() {
     return n;
   }
 
-  const padVis = (str, len) => {
-    const vis = str.replace(/\x1b\[[0-9;]*m/g, '');
-    return vis.length >= len ? str : ' '.repeat(len - vis.length) + str;
-  };
-  const NAME_COL = 20;
-  const LEFT_W = 5 + 1 + 4 + 1 + NAME_COL + 3; // "10:42 #14 " + 20-col name/tag + " │ "
-  const CONT_PREFIX = ' '.repeat(LEFT_W - 3) + dim(' │ ');
-  const wrapWidth = () => Math.max(32, (process.stdout.columns || 80) - LEFT_W);
+  const CONT_PREFIX = '      ';
+  const wrapWidth = () => Math.max(40, (process.stdout.columns || 80) - 8);
 
   function formatBlock(m, { forceHeader = false } = {}) {
     const n = numberOf(m.id);
@@ -243,20 +237,14 @@ async function main() {
       lastSpeakerAt = ts;
     }
 
-    const timeStr = dim(fmtTime(ts));
-    const numStr = dim(`#${n}`.padStart(4));
-    let whoCol = '';
+    const head = `${dim(fmtTime(ts))} ${dim(`#${n}`)}`;
+    let speaker = '';
     if (!sameGroup) {
       const firstTag = (tagsByHandle.get(handle) || []).find((p) => p.tag);
       const badge = firstTag ? hexBadge(firstTag.tag, firstTag.colour) + ' ' : '';
-      const badgeLen = firstTag ? firstTag.tag.length + 3 : 0;
-      const maxH = Math.max(4, NAME_COL - badgeLen - 1);
-      const shortH = handle.length > maxH ? handle.slice(0, maxH - 1) + '…' : handle;
-      whoCol = padVis(badge + nameColor(shortH, handle === session.handle), NAME_COL);
-    } else {
-      whoCol = ' '.repeat(NAME_COL);
+      speaker = ` ${badge}${nameColor(handle, handle === session.handle)}:`;
     }
-    const firstPrefix = `${timeStr} ${numStr} ${whoCol}${dim(' │ ')}`;
+    const firstPrefix = `${head}${speaker} `;
 
     const cleanBody = sanitize(m.text || '').trim();
     const media = mediaOf(m, SITE_URL);
