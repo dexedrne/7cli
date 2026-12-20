@@ -9,6 +9,7 @@ import { RChat } from '../lib/rchat.mjs';
 import { clearSession, loadSession, saveSession } from '../lib/session.mjs';
 import { allowedMediaUrl, firstUrlIn, mediaOf } from '../lib/media.mjs';
 import { avoidedStats, evaluate, exportFilters, importFilters, loadPrefs, noteAvoided, savePrefs } from '../lib/filter.mjs';
+import { appendLog, checkUpdate, cmpSemver } from '../lib/extras.mjs';
 
 function listen(handler) {
   return new Promise((resolve) => {
@@ -159,6 +160,24 @@ describe('7cli', () => {
       const res = importFilters(imported, exportFilters(reloaded));
       assert.equal(res.users, 2);
       assert.equal(res.keywords, 1);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('compares semver, checks updates, and appends chat logs', async () => {
+    assert.equal(cmpSemver('v0.3.0', '0.2.0') > 0, true);
+    assert.equal(cmpSemver('v0.2.0', '0.2.0'), 0);
+    const upd = await checkUpdate('0.2.0', {
+      fetch: async () => ({ ok: true, json: async () => ({ tag_name: 'v0.3.0', html_url: 'https://github.com/sneedragon/7cli/releases/tag/v0.3.0' }) }),
+    });
+    assert.equal(upd.newer, true);
+    assert.equal(upd.tag, 'v0.3.0');
+    const dir = mkdtempSync(join(tmpdir(), '7cli-log-'));
+    const f = join(dir, 'chat.log');
+    try {
+      appendLog(f, '2026-12-20T10:00:00Z ~alice: hi');
+      assert.equal(statSync(f).mode & 0o777, 0o600);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

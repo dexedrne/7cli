@@ -7,6 +7,9 @@ import { HubClient } from '../lib/hub.mjs';
 import { clearSession, loadSession, saveSession, sessionPath } from '../lib/session.mjs';
 import { firstUrlIn, mediaOf, osc8, renderImage, shortMediaLabel } from '../lib/media.mjs';
 import { MODES, avoidedStats, evaluate, exportFilters, importFilters, loadPrefs, noteAvoided, prefsPath, savePrefs } from '../lib/filter.mjs';
+import { appendLog, checkUpdate, defaultLogPath, sendNotify } from '../lib/extras.mjs';
+
+const VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
 
 const HUB_URL = process.env.HUB_URL || 'https://sevensevenseven.net';
 const API_URL = process.env.REMILIA_API || 'https://www.remilia.net/api/v1';
@@ -142,23 +145,36 @@ async function main() {
 
   if (args.includes('-h') || args.includes('--help')) {
     console.log([
-      '7cli — terminal client for remilia.net global chat (777.network)',
+      `7cli v${VERSION} — terminal client for remilia.net global chat (777.network)`,
       '',
-      'Usage: 7cli [--images] [--no-presence] [--logout] [--help]',
+      'Usage: 7cli [--images] [--notify] [--log] [--no-presence] [--update] [--logout] [--help]',
       '',
       'Options:',
       '  --images          Auto-preview incoming images inline in the terminal',
+      '  --notify          Desktop notifications on mentions, replies, and alert words',
+      '  --log             Append chat lines to ~/.local/share/7cli/chat.log',
       '  --no-presence     Hide your 7CLI tag and do not report live presence',
+      '  --update          Check GitHub for a newer release and exit',
       '  --logout          Sign out and remove saved session',
       '',
       'Environment:',
       '  HUB_URL               Hub origin (default: https://sevensevenseven.net)',
       '  REMILIA_API           Chat API base (default: https://www.remilia.net/api/v1)',
       '  SEVENCLI_SESSION      Path to session file',
+      '  SEVENCLI_PREFS        Path to prefs/filters file',
+      '  SEVENCLI_LOG          Path to chat log file',
       '  SEVENCLI_NO_PRESENCE  Set to 1 to disable presence by default',
       '  SEVENCLI_IMAGES       Set to 1 to auto-preview images by default',
       '  NO_COLOR              Disable ANSI colors',
     ].join('\n'));
+    return;
+  }
+
+  if (args.includes('--update')) {
+    const r = await checkUpdate(VERSION);
+    if (!r.ok) { console.error(red('Could not check for updates.')); process.exit(1); }
+    if (r.newer) console.log(`${green(`Update available: ${r.tag}`)} (current v${VERSION})\nRun: npm i -g github:sneedragon/7cli\n${r.url}`);
+    else console.log(`Up to date (v${VERSION}, latest ${r.tag}).`);
     return;
   }
 
@@ -209,11 +225,14 @@ async function main() {
   const prefFile = prefsPath();
   const prefs = loadPrefs(prefFile);
   const persistPrefs = () => savePrefs(prefs, prefFile);
+  if (args.includes('--notify')) prefs.notify = true;
+  if (args.includes('--log')) prefs.log = true;
 
   const ALL_CMDS = [
-    '/help', '/reply', '/react', '/view', '/open', '/images', '/older', '/who',
-    '/find', '/u', '/mute', '/unmute', '/muted', '/block', '/unblock', '/peek',
-    '/filter', '/pause', '/mute-files', '/export', '/import', '/alert', '/bell',
+    '/help', '/reply', '/react', '/jump', '/view', '/open', '/images', '/older', '/who',
+    '/find', '/u', '/poke', '/friend', '/accept', '/trophy', '/beetle', '/claim',
+    '/mute', '/unmute', '/muted', '/block', '/unblock', '/peek', '/filter', '/pause',
+    '/mute-files', '/export', '/import', '/alert', '/bell', '/notify', '/log',
     '/presence', '/roll', '/flip', '/shrug', '/logout', '/quit',
   ];
 
@@ -233,7 +252,7 @@ async function main() {
         return [hits.length ? hits : ALL_CMDS, line];
       }
       const word = m[2];
-      if (word.startsWith('~') || /^\/(?:mute|unmute|mute-files|u)$/.test(m[1])) {
+      if (word.startsWith('~') || /^\/(?:mute|unmute|mute-files|u|poke|friend|accept|trophy|beetle)$/.test(m[1])) {
         const clean = word.replace(/^~/, '').toLowerCase();
         const prefix = word.startsWith('~') ? '~' : '';
         const hits = [...seenHandles].filter((h) => h.startsWith(clean)).map((h) => prefix + h);
@@ -335,7 +354,8 @@ async function main() {
       const parent = chat.get(String(m.reply_to_id));
       if (parent) {
         const ph = authorOf(parent).handle;
-        replyTag = dim('↩ ') + osc8(`${HUB_URL.replace(/\/$/, '')}/u/${encodeURIComponent(ph)}`, dim(`~${ph}`), NO_COLOR) + dim(': ');
+        const pn = numById.get(parent.id);
+        replyTag = dim(`↩ ${pn ? `#${pn} ` : ''}`) + osc8(`${HUB_URL.replace(/\/$/, '')}/u/${encodeURIComponent(ph)}`, dim(`~${ph}`), NO_COLOR) + dim(': ');
       } else {
         replyTag = dim('↩ ');
       }
@@ -418,7 +438,16 @@ async function main() {
       const block = formatBlock(m);
       if (block.filtered) { noteAvoided(prefs); avoidedDirty = true; }
       if (block.text !== null) writeLine(block.text);
-      if (block.ping && !older && prefs.bell && process.stdout.isTTY) process.stdout.write('\x07');
+      if (prefs.log && !older && !block.filtered) {
+        const { handle } = authorOf(m);
+        const body = sanitize(m.text || '').replace(/\s+/g, ' ').trim();
+        const med = mediaOf(m, SITE_URL).map((x) => `[${x.kind} ${x.url}]`).join(' ');
+        appendLog(prefs.logPath || defaultLogPath(), `${new Date(msOf(m.created_at)).toISOString()} ~${handle}: ${[body, med].filter(Boolean).join(' ')}`);
+      }
+      if (block.ping && !older) {
+        if (prefs.bell && process.stdout.isTTY) process.stdout.write('\x07');
+        if (prefs.notify) sendNotify(`7CLI · ~${authorOf(m).handle}`, sanitize(m.text || '[media]'));
+      }
       if (autoImages && !older && block.media.length && !block.filtered) {
         await previewMessageImages(m, block.n);
       }
@@ -443,9 +472,17 @@ async function main() {
   });
 
   console.log('');
-  console.log(`  ${bold('7CLI')} ${presenceOn ? hexBadge('7CLI', '#3f9c4b', `${HUB_URL.replace(/\/$/, '')}/p/7cli`) : dim('[presence off]')}  ${dim('remilia.net global chat')}`);
+  console.log(`  ${bold('7CLI')} ${presenceOn ? hexBadge('7CLI', '#3f9c4b', `${HUB_URL.replace(/\/$/, '')}/p/7cli`) : dim('[presence off]')}  ${dim(`v${VERSION} · remilia.net global chat`)}`);
   console.log(`  ${dim(`Signed in as ~${session.handle} · /help for commands · /quit to leave`)}`);
   console.log('');
+
+  if (Date.now() - prefs.lastUpdateCheck > 24 * 3600_000) {
+    prefs.lastUpdateCheck = Date.now();
+    persistPrefs();
+    void checkUpdate(VERSION).then((r) => {
+      if (r.ok && r.newer) writeLine(dim(`  Update available: ${r.tag} — run "npm i -g github:sneedragon/7cli"`));
+    });
+  }
 
   await refreshTags();
   chat.start();
@@ -483,11 +520,16 @@ async function main() {
         '',
         bold('  Chat:'),
         '  /reply <n> <text>      Reply to message #n (alias: /r)',
+        '  /jump <n>              Show original message replied to by #n (alias: /j)',
         `  /react <n> <1-5|emoji> Toggle reaction (${EMOJI.map((e, i) => `${i + 1}=${e}`).join(' ')})`,
         '  /view <n> | /open <n>  Preview image inline or open in browser',
         '  /images [on|off]       Toggle auto-previewing incoming images',
         '  /find <text>           Search loaded messages',
         '  /u <handle>            Show profile links and live tags',
+        '  /poke <handle>         Poke someone on remilia.net',
+        '  /friend | /accept <u>  Send or accept a friend request',
+        '  /trophy [handle]       View BeetleGame trophy shelf (alias: /beetle)',
+        '  /claim                 Open remilia.net in browser to claim BeetleGame',
         '  /older | /who          Load older messages | show live game tags',
         '  /roll [max] | /flip | /shrug [text]',
         '',
@@ -504,7 +546,8 @@ async function main() {
         '  /pause                 Pause or resume filtering',
         '  /export [file] | /import <file>',
         '  /alert add|del|list    Highlight & ping on alert words',
-        '  /bell [on|off]         Toggle terminal bell on mentions/alerts',
+        '  /bell | /notify        Toggle terminal bell | desktop notifications',
+        '  /log [on|off|path]     Log chat to a local file',
         '',
         bold('  Session:'),
         '  /presence [on|off]     Toggle live 7CLI tag and user count',
@@ -726,6 +769,89 @@ async function main() {
       prefs.bell = bellM[1] ? bellM[1].toLowerCase() === 'on' : !prefs.bell;
       persistPrefs();
       writeLine(green(`  Terminal bell: ${prefs.bell ? 'on' : 'off'}.`));
+      return;
+    }
+
+    const notifyM = /^\/notify(?:\s+(on|off))?$/i.exec(text);
+    if (notifyM) {
+      prefs.notify = notifyM[1] ? notifyM[1].toLowerCase() === 'on' : !prefs.notify;
+      persistPrefs();
+      writeLine(green(`  Desktop notifications: ${prefs.notify ? 'on' : 'off'}.`));
+      return;
+    }
+
+    const logM = /^\/log(?:\s+(.+))?$/i.exec(text);
+    if (logM) {
+      const arg = (logM[1] || '').trim();
+      if (!arg) prefs.log = !prefs.log;
+      else if (arg.toLowerCase() === 'on') prefs.log = true;
+      else if (arg.toLowerCase() === 'off') prefs.log = false;
+      else { prefs.logPath = arg; prefs.log = true; }
+      persistPrefs();
+      const target = prefs.logPath || defaultLogPath();
+      writeLine(prefs.log ? green(`  Chat log on (${target}).`) : dim('  Chat log off.'));
+      return;
+    }
+
+    const jumpM = /^\/(?:jump|j|show)\s+#?(\d+)$/i.exec(text);
+    if (jumpM) {
+      const n = parseInt(jumpM[1], 10);
+      const id = idByNum.get(n);
+      const msg = id ? chat.get(id) : null;
+      if (!msg) { writeLine(yellow(`  No message #${n}.`)); return; }
+      if (msg.reply_to_id) {
+        let orig = chat.get(String(msg.reply_to_id));
+        if (!orig) {
+          writeLine(dim('  Searching older messages...'));
+          let tries = 5;
+          while (!orig && chat.more && tries-- > 0) {
+            await chat.older();
+            orig = chat.get(String(msg.reply_to_id));
+          }
+        }
+        if (!orig) { writeLine(dim(`  Original message for #${n} not found in recent history.`)); return; }
+        const b = formatBlock(orig, { forceHeader: true, bypassFilter: true });
+        if (b.text) writeLine(dim(`  [replied to by #${n}] `) + b.text);
+      } else {
+        const b = formatBlock(msg, { forceHeader: true, bypassFilter: true });
+        if (b.text) writeLine(b.text);
+      }
+      return;
+    }
+
+    const pokeM = /^\/poke\s+[@~]?([a-z0-9_.-]+)$/i.exec(text);
+    if (pokeM) {
+      const h = pokeM[1].toLowerCase();
+      const r = await chat.call('POST', `/users/${encodeURIComponent(h)}/poke`);
+      if (r.ok) writeLine(green(`  Poked ~${h}.`));
+      else writeLine(red(`  Poke failed (${r.status || 'network'}).`));
+      return;
+    }
+
+    const frM = /^\/(friend|accept)\s+[@~]?([a-z0-9_.-]+)$/i.exec(text);
+    if (frM) {
+      const act = frM[1].toLowerCase();
+      const h = frM[2].toLowerCase();
+      const r = await chat.call('POST', act === 'accept' ? '/friendship/accept' : '/friendship/request', { username: h });
+      if (r.ok) writeLine(green(act === 'accept' ? `  Accepted friend request from ~${h}.` : `  Friend request sent to ~${h}.`));
+      else writeLine(red(`  Request failed (${r.status || 'network'}).`));
+      return;
+    }
+
+    const trophyM = /^\/(?:trophy|beetle)(?:\s+[@~]?([a-z0-9_.-]+))?$/i.exec(text);
+    if (trophyM) {
+      const h = (trophyM[1] || session.handle).toLowerCase();
+      const url = `${SITE_URL}/api/beetle/trophy/~${encodeURIComponent(h)}/shelf`;
+      writeLine(`  ${nameColor(h, h === session.handle)} ${dim('BeetleGame shelf:')} ${osc8(url, cyan(shortMediaLabel(url)), NO_COLOR)}`);
+      const r = await renderImage(url, { apiBase: API_URL, cols: Math.min(44, wrapWidth()), noColor: NO_COLOR });
+      if (r.ok) writeLine(r.output);
+      return;
+    }
+
+    if (text === '/claim') {
+      const url = `${SITE_URL}/`;
+      openBrowser(url);
+      writeLine(dim(`  Opened ${url} (remilia.net's public OAuth API has no beetle claim endpoint).`));
       return;
     }
 

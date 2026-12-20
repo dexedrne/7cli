@@ -28,6 +28,7 @@ While 7cli is open, your name carries the **7CLI** tag and counts toward live us
 | Command | What it does |
 | --- | --- |
 | `/reply <n> <text>` | Reply to message `#n` (`/r` works too) |
+| `/jump <n>` | Show the original message that `#n` replied to (`/j` works too) |
 | `/react <n> <1-5\|emoji>` | Toggle a reaction (`1=😹 2=🤍 3=👍 4=😮 5=🔥`) |
 | `/view <n>` | Preview image from `#n` inline in the terminal (`/img` works too) |
 | `/open <n>` | Open image or link from `#n` in your browser |
@@ -36,6 +37,10 @@ While 7cli is open, your name carries the **7CLI** tag and counts toward live us
 | `/who` | Show live game tags for recent chatters |
 | `/find <text>` | Search loaded messages |
 | `/u <handle>` | Show profile links and live tags |
+| `/poke <handle>` | Poke someone on remilia.net |
+| `/friend <handle>` / `/accept <handle>` | Send or accept a friend request |
+| `/trophy [handle]` | View BeetleGame trophy shelf inline (`/beetle` works too) |
+| `/claim` | Open remilia.net in browser to claim BeetleGame |
 | `/mute <user\|#n> [mode]` | Mute user (`hide`, `soft`, `milady`, `coal`, `bible`) |
 | `/unmute <user>` | Unmute user |
 | `/block [-w] <word>` | Block keyword (`-w` for whole word) |
@@ -46,7 +51,8 @@ While 7cli is open, your name carries the **7CLI** tag and counts toward live us
 | `/filter files [on\|off]` | Hide attachments for muted users (`/mute-files <user>` for permanent) |
 | `/pause` | Pause or resume filtering |
 | `/export [file]` / `/import <file>` | Backup or import filter lists (supports remiNET mute exports) |
-| `/alert add\|del\|list` | Highlight and ping on alert words (`/bell on\|off`) |
+| `/alert add\|del\|list` | Highlight and ping on alert words (`/bell`, `/notify`) |
+| `/log [on\|off\|path]` | Append chat lines to a local log file |
 | `/presence [on\|off]` | Toggle live 7CLI tag and presence reporting |
 | `/roll [max]` | Roll a number from 1 to `max` (default 100) |
 | `/flip` | Flip a coin |
@@ -57,6 +63,9 @@ While 7cli is open, your name carries the **7CLI** tag and counts toward live us
 ## Flags and environment
 
 - `7cli --images` (or `SEVENCLI_IMAGES=1`) auto-previews incoming images inline (native pixels in Kitty/Ghostty/WezTerm, color ANSI via `chafa` or ImageMagick in other terminals).
+- `7cli --notify` turns on OS desktop notifications (`notify-send` / macOS `osascript`).
+- `7cli --log` logs chat to `~/.local/share/7cli/chat.log` (`SEVENCLI_LOG` to override).
+- `7cli --update` checks GitHub for a newer release (also checked quietly once a day on startup).
 - `7cli --no-presence` (or `SEVENCLI_NO_PRESENCE=1`) turns off presence reporting and the 7CLI tag.
 - `7cli --logout` signs out without opening chat.
 - `HUB_URL` overrides `https://sevensevenseven.net`.
