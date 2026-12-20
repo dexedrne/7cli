@@ -324,7 +324,8 @@ async function main() {
       else if (f.mode === 'bible') cleanBody = f.verse[1];
     }
 
-    const edited = m.edited_at && !f.filtered ? dim(' (edited)') : '';
+    const editedMs = m.edited_at ? msOf(m.edited_at) : 0;
+    const edited = editedMs && ts && editedMs - ts > 120_000 && !f.filtered ? dim(' (edited)') : '';
     const reacts = !f.filtered && (m.reactions || []).length
       ? ' ' + m.reactions.map((r) => `${r.emoji}${r.count}`).join(' ')
       : '';
