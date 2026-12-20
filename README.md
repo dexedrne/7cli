@@ -1,0 +1,42 @@
+# 7cli
+
+Terminal client for remilia.net global chat, built on [remilia-chat-kit](https://github.com/sneedragon/remilia-chat-kit) and connected to [777.network](https://sevensevenseven.net).
+
+No dependencies. Node 20 or newer.
+
+## Run it
+
+```sh
+git clone https://github.com/sneedragon/7cli.git
+cd 7cli
+node bin/7cli.mjs
+```
+
+On first launch, 7cli prints a code and opens `sevensevenseven.net/cli/auth` in your browser so you can sign in with remilia.net. Your session is saved locally at `~/.config/7cli/session.json` (`0600`).
+
+While 7cli is open, your name carries the **7CLI** tag in chat on 777.network and connected games. Leaving with `/quit` or `Ctrl-C` clears the tag right away.
+
+## Commands
+
+| Command | What it does |
+| --- | --- |
+| `/reply <n> <text>` | Reply to message `#n` (`/r` works too) |
+| `/react <n> <1-5\|emoji>` | Toggle a reaction (`1=😹 2=🤍 3=👍 4=😮 5=🔥`) |
+| `/older` | Load older messages |
+| `/who` | Show live game tags for recent chatters |
+| `/roll [max]` | Roll a number from 1 to `max` (default 100) |
+| `/flip` | Flip a coin |
+| `/shrug [text]` | Append `¯\_(ツ)_/¯` |
+| `/logout` | Revoke the CLI session and delete the local file |
+| `/quit` | Leave chat and clear the 7CLI tag |
+
+## Flags and environment
+
+- `node bin/7cli.mjs --logout` signs out without opening chat.
+- `HUB_URL` overrides `https://sevensevenseven.net`.
+- `SEVENCLI_SESSION` overrides `~/.config/7cli/session.json`.
+- `NO_COLOR=1` turns off ANSI colors.
+
+## Licence
+
+MIT, see [LICENSE](LICENSE).

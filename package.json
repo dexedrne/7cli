@@ -1,0 +1,17 @@
+{
+  "name": "7cli",
+  "version": "0.1.0",
+  "description": "Terminal client for remilia.net global chat, connected to 777.network with the 7CLI tag.",
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=20"
+  },
+  "bin": {
+    "7cli": "./bin/7cli.mjs"
+  },
+  "scripts": {
+    "start": "node bin/7cli.mjs",
+    "test": "node --test test/*.test.mjs"
+  }
+}
