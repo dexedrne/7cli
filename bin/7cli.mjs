@@ -223,8 +223,14 @@ async function main() {
     return n;
   }
 
-  const GUTTER = '       ';
-  const wrapWidth = () => Math.max(40, (process.stdout.columns || 80) - 9);
+  const padVis = (str, len) => {
+    const vis = str.replace(/\x1b\[[0-9;]*m/g, '');
+    return vis.length >= len ? str : ' '.repeat(len - vis.length) + str;
+  };
+  const NAME_COL = 20;
+  const LEFT_W = 5 + 1 + 4 + 1 + NAME_COL + 3; // "10:42 #14 " + 20-col name/tag + " │ "
+  const CONT_PREFIX = ' '.repeat(LEFT_W - 3) + dim(' │ ');
+  const wrapWidth = () => Math.max(32, (process.stdout.columns || 80) - LEFT_W);
 
   function formatBlock(m, { forceHeader = false } = {}) {
     const n = numberOf(m.id);
@@ -232,61 +238,60 @@ async function main() {
     seenHandles.add(handle);
     const ts = msOf(m.created_at);
     const sameGroup = !forceHeader && lastSpeaker === handle && ts - lastSpeakerAt >= 0 && ts - lastSpeakerAt < 5 * 60_000;
-    const out = [];
-
-    if (!sameGroup) {
-      if (lastSpeaker !== null && !forceHeader) out.push('');
-      const badges = (tagsByHandle.get(handle) || [])
-        .filter((p) => p.tag)
-        .map((p) => hexBadge(p.tag, p.colour))
-        .join(' ');
-      out.push(`  ${dim(fmtTime(ts))}  ${nameColor(handle, handle === session.handle)}${badges ? ' ' + badges : ''}`);
-    }
     if (!forceHeader) {
       lastSpeaker = handle;
       lastSpeakerAt = ts;
     }
 
-    if (m.reply_to_id) {
-      const parent = chat.get(String(m.reply_to_id));
-      if (parent) {
-        const ph = authorOf(parent).handle;
-        const rawParent = sanitize(parent.text || '').replace(/\s+/g, ' ').trim();
-        const snip = rawParent ? rawParent.slice(0, 56) + (rawParent.length > 56 ? '…' : '') : '[media]';
-        out.push(`${GUTTER}${dim(`↳ ~${ph}: ${snip}`)}`);
-      } else {
-        out.push(`${GUTTER}${dim('↳ reply')}`);
-      }
+    const timeStr = dim(fmtTime(ts));
+    const numStr = dim(`#${n}`.padStart(4));
+    let whoCol = '';
+    if (!sameGroup) {
+      const firstTag = (tagsByHandle.get(handle) || []).find((p) => p.tag);
+      const badge = firstTag ? hexBadge(firstTag.tag, firstTag.colour) + ' ' : '';
+      const badgeLen = firstTag ? firstTag.tag.length + 3 : 0;
+      const maxH = Math.max(4, NAME_COL - badgeLen - 1);
+      const shortH = handle.length > maxH ? handle.slice(0, maxH - 1) + '…' : handle;
+      whoCol = padVis(badge + nameColor(shortH, handle === session.handle), NAME_COL);
+    } else {
+      whoCol = ' '.repeat(NAME_COL);
     }
+    const firstPrefix = `${timeStr} ${numStr} ${whoCol}${dim(' │ ')}`;
 
-    const numCol = dim(`#${n}`.padStart(5)) + '  ';
     const cleanBody = sanitize(m.text || '').trim();
     const media = mediaOf(m, SITE_URL);
     const edited = m.edited_at ? dim(' (edited)') : '';
     const reacts = (m.reactions || []).length
-      ? '  ' + m.reactions.map((r) => `${r.emoji} ${r.count}`).join('  ')
+      ? ' ' + m.reactions.map((r) => `${r.emoji}${r.count}`).join(' ')
       : '';
 
+    let replyTag = '';
+    if (m.reply_to_id) {
+      const parent = chat.get(String(m.reply_to_id));
+      replyTag = parent ? dim(`↩ ~${authorOf(parent).handle}: `) : dim('↩ ');
+    }
+
+    const out = [];
     if (cleanBody) {
       const wrapped = wrapText(cleanBody, wrapWidth());
       for (let i = 0; i < wrapped.length; i++) {
         const isLast = i === wrapped.length - 1;
-        out.push(`${i === 0 ? numCol : GUTTER}${wrapped[i]}${isLast ? edited + (media.length ? '' : reacts) : ''}`);
+        out.push(`${i === 0 ? firstPrefix + replyTag : CONT_PREFIX}${wrapped[i]}${isLast ? edited + (media.length ? '' : reacts) : ''}`);
       }
     }
 
     for (let i = 0; i < media.length; i++) {
       const item = media[i];
-      const tag = item.kind === 'video' ? yellow('[video]') : cyan('[image]');
+      const tag = item.kind === 'video' ? yellow('[vid]') : cyan('[img]');
       const link = osc8(item.url, dim(item.url), NO_COLOR);
-      const hint = i === 0 ? dim(`  (/view ${n} · /open ${n})`) : '';
-      const prefix = !cleanBody && i === 0 ? numCol : GUTTER;
+      const hint = i === 0 ? dim(` (/view ${n})`) : '';
+      const prefix = !cleanBody && i === 0 ? firstPrefix + replyTag : CONT_PREFIX;
       const tail = i === media.length - 1 ? reacts : '';
       out.push(`${prefix}${tag} ${link}${hint}${tail}`);
     }
 
     if (!cleanBody && !media.length) {
-      out.push(`${numCol}${dim('(empty)')}${edited}${reacts}`);
+      out.push(`${firstPrefix}${replyTag}${dim('(empty)')}${edited}${reacts}`);
     }
 
     return { text: out.join('\n'), media, n };
@@ -298,7 +303,7 @@ async function main() {
     const img = media.find((x) => x.kind === 'image') || media[0];
     const r = await renderImage(img.thumb || img.url, { apiBase: API_URL, cols: Math.min(44, wrapWidth()), noColor: NO_COLOR });
     if (r.ok) writeLine(r.output);
-    else writeLine(`${GUTTER}${dim(`preview #${n}: ${r.error}`)}`);
+    else writeLine(`${CONT_PREFIX}${dim(`preview #${n}: ${r.error}`)}`);
     return true;
   }
 
