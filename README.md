@@ -27,11 +27,11 @@ While 7cli is open, your name carries the **7CLI** tag and counts toward live us
 
 | Command | What it does |
 | --- | --- |
-| `/reply <n> <text>` | Reply to message `#n` (`/r` works too) |
-| `/jump <n>` | Show the original message that `#n` replied to (`/j` works too) |
-| `/react <n> <1-5\|emoji>` | Toggle a reaction (`1=😹 2=🤍 3=👍 4=😮 5=🔥`) |
-| `/view <n>` | Preview image from `#n` inline in the terminal (`/img` works too) |
-| `/open <n>` | Open image or link from `#n` in your browser |
+| `/r [~user] <text>` | Reply to the latest message or `~user`'s latest (`/reply` works too) |
+| `/j [~user]` | Show the original message of the latest reply (`/jump` works too) |
+| `/react [~user] <1-5\|emoji>` | Toggle a reaction (`1=😹 2=🤍 3=👍 4=😮 5=🔥`) |
+| `/view [~user]` | Preview latest image inline in the terminal (`/img` works too) |
+| `/open [~user]` | Open latest image or link in your browser |
 | `/images [on\|off]` | Toggle auto-previewing incoming images |
 | `/older` | Load older messages |
 | `/who` | Show live game tags for recent chatters |

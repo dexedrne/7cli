@@ -327,7 +327,7 @@ async function main() {
 
     const ping = !f.filtered && isForMe(m, handle);
     const TAG_SLOT = 7; // fits up to 5-char tag + brackets, e.g. [Layer]
-    const head = `${ping ? yellow(fmtTime(ts)) : dim(fmtTime(ts))} ${dim(`#${n}`.padEnd(4))}`;
+    const head = `${ping ? yellow(fmtTime(ts)) : dim(fmtTime(ts))}`;
     let speaker = '';
     if (f.filtered && f.mode === 'bible') {
       speaker = ` ${' '.repeat(TAG_SLOT)} ${dim('✝')} ${dim(f.verse[0])}:`;
@@ -362,8 +362,7 @@ async function main() {
       const parent = chat.get(String(m.reply_to_id));
       if (parent) {
         const ph = authorOf(parent).handle;
-        const pn = numById.get(parent.id);
-        replyTag = dim(`↩ ${pn ? `#${pn} ` : ''}`) + osc8(`${HUB_URL.replace(/\/$/, '')}/u/${encodeURIComponent(ph)}`, dim(`~${ph}`), NO_COLOR) + dim(': ');
+        replyTag = dim('↩ ') + osc8(`${HUB_URL.replace(/\/$/, '')}/u/${encodeURIComponent(ph)}`, dim(`~${ph}`), NO_COLOR) + dim(': ');
       } else {
         replyTag = dim('↩ ');
       }
@@ -375,7 +374,7 @@ async function main() {
       const wrapped = wrapText(cleanBody, wrapWidth());
       for (let i = 0; i < wrapped.length; i++) {
         const isLast = i === wrapped.length - 1;
-        const suffix = isLast ? (f.filtered ? dim(` (/peek ${n})`) : edited + (media.length ? '' : reacts)) : '';
+        const suffix = isLast ? (f.filtered ? dim(' (/peek)') : edited + (media.length ? '' : reacts)) : '';
         out.push(`${i === 0 ? firstPrefix + replyTag : CONT_PREFIX}${paint(wrapped[i])}${suffix}`);
       }
     }
@@ -384,14 +383,14 @@ async function main() {
       const item = media[i];
       const tag = item.kind === 'video' ? yellow('[vid]') : cyan('[img]');
       const link = osc8(item.url, dim(shortMediaLabel(item.url)), NO_COLOR);
-      const hint = i === 0 ? dim(` (/view ${n})`) : '';
+      const hint = i === 0 ? dim(' (/view)') : '';
       const prefix = !cleanBody && i === 0 ? firstPrefix + replyTag : CONT_PREFIX;
       const tail = i === media.length - 1 ? reacts : '';
       out.push(`${prefix}${tag} ${link}${hint}${tail}`);
     }
 
     if (!cleanBody && !media.length) {
-      const emptyLabel = f.hideFiles && mediaOf(m, SITE_URL).length ? dim(`[attachment hidden] (/peek ${n})`) : dim('(empty)');
+      const emptyLabel = f.hideFiles && mediaOf(m, SITE_URL).length ? dim('[attachment hidden] (/peek)') : dim('(empty)');
       out.push(`${firstPrefix}${replyTag}${emptyLabel}${edited}${reacts}`);
     }
 
@@ -521,6 +520,24 @@ async function main() {
   process.on('SIGTERM', () => { void shutdown(0); });
   rl.on('close', () => { void shutdown(0); });
 
+  function resolveTarget(spec, pred = () => true) {
+    const all = chat.all();
+    if (!spec) {
+      for (let i = all.length - 1; i >= 0; i--) if (pred(all[i])) return all[i];
+      return null;
+    }
+    const clean = spec.trim();
+    if (/^#?\d+$/.test(clean)) {
+      const id = idByNum.get(parseInt(clean.replace(/^#/, ''), 10));
+      return id ? chat.get(id) : null;
+    }
+    const h = clean.replace(/^[@~]/, '').toLowerCase();
+    for (let i = all.length - 1; i >= 0; i--) {
+      if (authorOf(all[i]).handle === h && pred(all[i])) return all[i];
+    }
+    return null;
+  }
+
   rl.on('line', async (raw) => {
     const text = raw.trim();
     if (!text) { rl.prompt(); return; }
@@ -533,10 +550,10 @@ async function main() {
       writeLine([
         '',
         bold('  Chat:'),
-        '  /reply <n> <text>      Reply to message #n (alias: /r)',
-        '  /jump <n>              Show original message replied to by #n (alias: /j)',
-        `  /react <n> <1-5|emoji> Toggle reaction (${EMOJI.map((e, i) => `${i + 1}=${e}`).join(' ')})`,
-        '  /view <n> | /open <n>  Preview image inline or open in browser',
+        '  /r [~user] <text>      Reply to latest message or ~user (alias: /reply)',
+        '  /j [~user]             Show original message of latest reply (alias: /jump)',
+        `  /react [~user] <1-5>   Toggle reaction (${EMOJI.map((e, i) => `${i + 1}=${e}`).join(' ')})`,
+        '  /view [~user] | /open  Preview latest image inline or open in browser',
         '  /images [on|off]       Toggle auto-previewing incoming images',
         '  /find <text>           Search loaded messages',
         '  /u <handle>            Show profile links and live tags',
@@ -691,12 +708,10 @@ async function main() {
       return;
     }
 
-    const peekM = /^\/peek\s+#?(\d+)$/i.exec(text);
+    const peekM = /^\/peek(?:\s+(\S+))?$/i.exec(text);
     if (peekM) {
-      const n = parseInt(peekM[1], 10);
-      const id = idByNum.get(n);
-      const msg = id ? chat.get(id) : null;
-      if (!msg) { writeLine(yellow(`  No message #${n}.`)); return; }
+      const msg = resolveTarget(peekM[1], (m) => evaluate(prefs, { handle: authorOf(m).handle, text: m.text, id: m.id }).filtered || mediaOf(m, SITE_URL).length > 0);
+      if (!msg) { writeLine(yellow('  No filtered message found.')); return; }
       const b = formatBlock(msg, { forceHeader: true, bypassFilter: true });
       if (b.text) writeLine(dim('  [peek] ') + b.text);
       return;
@@ -808,12 +823,10 @@ async function main() {
       return;
     }
 
-    const jumpM = /^\/(?:jump|j|show)\s+#?(\d+)$/i.exec(text);
+    const jumpM = /^\/(?:jump|j|show)(?:\s+(\S+))?$/i.exec(text);
     if (jumpM) {
-      const n = parseInt(jumpM[1], 10);
-      const id = idByNum.get(n);
-      const msg = id ? chat.get(id) : null;
-      if (!msg) { writeLine(yellow(`  No message #${n}.`)); return; }
+      const msg = resolveTarget(jumpM[1], (m) => !!m.reply_to_id) || resolveTarget(jumpM[1]);
+      if (!msg) { writeLine(yellow('  No matching message found.')); return; }
       if (msg.reply_to_id) {
         let orig = chat.get(String(msg.reply_to_id));
         if (!orig) {
@@ -824,9 +837,9 @@ async function main() {
             orig = chat.get(String(msg.reply_to_id));
           }
         }
-        if (!orig) { writeLine(dim(`  Original message for #${n} not found in recent history.`)); return; }
+        if (!orig) { writeLine(dim('  Original message not found in recent history.')); return; }
         const b = formatBlock(orig, { forceHeader: true, bypassFilter: true });
-        if (b.text) writeLine(dim(`  [replied to by #${n}] `) + b.text);
+        if (b.text) writeLine(dim('  [original] ') + b.text);
       } else {
         const b = formatBlock(msg, { forceHeader: true, bypassFilter: true });
         if (b.text) writeLine(b.text);
@@ -934,51 +947,44 @@ async function main() {
       return;
     }
 
-    const view = /^\/(?:view|img)\s+#?(\d+)$/.exec(text);
+    const view = /^\/(?:view|img)(?:\s+(\S+))?$/i.exec(text);
     if (view) {
-      const n = parseInt(view[1], 10);
-      const targetId = idByNum.get(n);
-      const msg = targetId ? chat.get(targetId) : null;
-      if (!msg) { writeLine(yellow(`  No message #${n}.`)); return; }
-      const had = await previewMessageImages(msg, n);
-      if (!had) writeLine(dim(`  No image on #${n}.`));
+      const msg = resolveTarget(view[1], (m) => mediaOf(m, SITE_URL).length > 0);
+      if (!msg) { writeLine(dim('  No image found.')); return; }
+      await previewMessageImages(msg, numById.get(msg.id) || 0);
       return;
     }
 
-    const open = /^\/open\s+#?(\d+)$/.exec(text);
+    const open = /^\/open(?:\s+(\S+))?$/i.exec(text);
     if (open) {
-      const n = parseInt(open[1], 10);
-      const targetId = idByNum.get(n);
-      const msg = targetId ? chat.get(targetId) : null;
-      if (!msg) { writeLine(yellow(`  No message #${n}.`)); return; }
-      const url = firstUrlIn(msg, SITE_URL);
-      if (!url) { writeLine(dim(`  No image or link on #${n}.`)); return; }
+      const msg = resolveTarget(open[1], (m) => !!firstUrlIn(m, SITE_URL));
+      const url = msg ? firstUrlIn(msg, SITE_URL) : null;
+      if (!url) { writeLine(dim('  No image or link found.')); return; }
       openBrowser(url);
       writeLine(dim(`  Opened ${url}`));
       return;
     }
 
-    const rep = /^\/r(?:eply)?\s+#?(\d+)\s+(.+)$/s.exec(text);
+    const rep = /^\/r(?:eply)?\s+(?:([@~][a-z0-9_.-]+|#\d+)\s+)?(.+)$/is.exec(text);
     if (rep) {
-      const targetId = idByNum.get(parseInt(rep[1], 10));
-      if (!targetId) { writeLine(yellow(`  No message #${rep[1]}.`)); return; }
-      const res = await chat.send(rep[2], targetId, { handle: session.handle, display_name: session.name });
+      const target = resolveTarget(rep[1]);
+      if (!target) { writeLine(yellow('  No message to reply to.')); return; }
+      const res = await chat.send(rep[2], target.id, { handle: session.handle, display_name: session.name });
       if (!res.ok) writeLine(red(`  Send failed (${res.status || 'network'}).`));
       return;
     }
 
-    const rx = /^\/react\s+#?(\d+)\s+(\S+)$/.exec(text);
+    const rx = /^\/react\s+(?:([@~][a-z0-9_.-]+|#\d+)\s+)?(\S+)$/i.exec(text);
     if (rx) {
-      const targetId = idByNum.get(parseInt(rx[1], 10));
-      if (!targetId) { writeLine(yellow(`  No message #${rx[1]}.`)); return; }
+      const target = resolveTarget(rx[1]);
+      if (!target) { writeLine(yellow('  No message to react to.')); return; }
       const idx = parseInt(rx[2], 10);
       const emoji = idx >= 1 && idx <= EMOJI.length ? EMOJI[idx - 1] : rx[2];
       if (!EMOJI.includes(emoji)) { writeLine(yellow(`  Use 1-5 or one of: ${EMOJI.join(' ')}`)); return; }
-      const msg = chat.get(targetId);
-      const already = !!(msg?.reactions || []).find((r) => r.emoji === emoji && r.mine);
-      const res = await chat.react(targetId, emoji, !already);
+      const already = !!(target.reactions || []).find((r) => r.emoji === emoji && r.mine);
+      const res = await chat.react(target.id, emoji, !already);
       if (!res.ok) writeLine(red(`  Reaction failed (${res.status || 'network'}).`));
-      else if (presenceOn) void hub.react(session.cliToken, targetId, emoji, !already);
+      else if (presenceOn) void hub.react(session.cliToken, target.id, emoji, !already);
       return;
     }
 
