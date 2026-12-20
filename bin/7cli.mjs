@@ -332,11 +332,10 @@ async function main() {
     if (f.filtered && f.mode === 'bible') {
       speaker = ` ${' '.repeat(TAG_SLOT)} ${dim('✝')} ${dim(f.verse[0])}:`;
     } else if (!sameGroup) {
-      const firstTag = (tagsByHandle.get(handle) || []).find((p) => p.tag);
-      const cleanLen = firstTag ? sanitize(firstTag.tag).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 8).length + 2 : 0;
-      const badge = firstTag
-        ? hexBadge(firstTag.tag, firstTag.colour, firstTag.url) + ' '.repeat(Math.max(0, TAG_SLOT - cleanLen))
-        : ' '.repeat(TAG_SLOT);
+      const tags = (tagsByHandle.get(handle) || []).filter((p) => p.tag);
+      const rendered = tags.map((p) => hexBadge(p.tag, p.colour, p.url)).join(' ');
+      const visLen = tags.reduce((acc, p, i) => acc + (i ? 1 : 0) + sanitize(p.tag).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 8).length + 2, 0);
+      const badge = tags.length ? rendered + ' '.repeat(Math.max(0, TAG_SLOT - visLen)) : ' '.repeat(TAG_SLOT);
       speaker = ` ${badge} ${f.filtered && f.mode === 'soft' ? dim(`~${handle}`) : nameColor(handle, handle === session.handle)}:`;
     } else {
       speaker = ` ${' '.repeat(TAG_SLOT)}`;
