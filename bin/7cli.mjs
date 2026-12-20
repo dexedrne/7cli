@@ -242,6 +242,7 @@ async function main() {
   let seq = 0;
   const tagsByHandle = new Map();
   const seenHandles = new Set([session.handle]);
+  const askedHandles = new Set();
   let lastSpeaker = null;
   let lastSpeakerAt = 0;
 
@@ -326,7 +327,7 @@ async function main() {
 
     const ping = !f.filtered && isForMe(m, handle);
     const TAG_SLOT = 7; // fits up to 5-char tag + brackets, e.g. [Layer]
-    const head = `${dim(fmtTime(ts))} ${dim(`#${n}`.padEnd(4))}${ping ? yellow('★') + ' ' : ''}`;
+    const head = `${ping ? yellow(fmtTime(ts)) : dim(fmtTime(ts))} ${dim(`#${n}`.padEnd(4))}`;
     let speaker = '';
     if (f.filtered && f.mode === 'bible') {
       speaker = ` ${' '.repeat(TAG_SLOT)} ${dim('✝')} ${dim(f.verse[0])}:`;
@@ -407,9 +408,10 @@ async function main() {
     return true;
   }
 
-  async function refreshTags() {
-    const handles = [...seenHandles].slice(-100);
+  async function refreshTags(onlyHandles) {
+    const handles = (onlyHandles && onlyHandles.length ? onlyHandles : [...seenHandles]).slice(-100);
     if (!handles.length) return;
+    for (const h of handles) askedHandles.add(h);
     const r = await hub.where(handles);
     if (!r.ok || !r.data?.where) return;
     for (const h of handles) {
@@ -434,8 +436,13 @@ async function main() {
   });
 
   chat.on('add', async (lines, older) => {
-    for (const m of lines) seenHandles.add(authorOf(m).handle);
-    if (tagsByHandle.size === 0) await refreshTags();
+    const unknown = [];
+    for (const m of lines) {
+      const h = authorOf(m).handle;
+      seenHandles.add(h);
+      if (!askedHandles.has(h)) unknown.push(h);
+    }
+    if (unknown.length) await refreshTags([...new Set(unknown)]);
     if (older) {
       lastSpeaker = null;
       writeLine(dim('  ─── older messages ───'));
