@@ -8,6 +8,7 @@ import { HubClient } from '../lib/hub.mjs';
 import { RChat } from '../lib/rchat.mjs';
 import { clearSession, loadSession, saveSession } from '../lib/session.mjs';
 import { allowedMediaUrl, firstUrlIn, mediaOf } from '../lib/media.mjs';
+import { avoidedStats, evaluate, exportFilters, importFilters, loadPrefs, noteAvoided, savePrefs } from '../lib/filter.mjs';
 
 function listen(handler) {
   return new Promise((resolve) => {
@@ -124,5 +125,42 @@ describe('7cli', () => {
     assert.equal(allowedMediaUrl('https://cdn.remilia.net/x.webp'), true);
     assert.equal(allowedMediaUrl('https://evil.example/track.png'), false);
     assert.equal(allowedMediaUrl('http://169.254.169.254/latest'), false);
+  });
+
+  it('filters muted users and keywords across all modes, tracks stats, and exports/imports', () => {
+    const dir = mkdtempSync(join(tmpdir(), '7cli-prefs-'));
+    const file = join(dir, 'prefs.json');
+    try {
+      const p = loadPrefs(file);
+      p.muted.spammer = {};
+      p.muted.bibleguy = { mode: 'bible', files: true };
+      p.keywords.push({ word: 'coal', whole: true });
+
+      assert.equal(evaluate(p, { handle: 'spammer', text: 'hi', id: '1' }).mode, 'soft');
+      const bib = evaluate(p, { handle: 'bibleguy', text: 'noise', id: '2' });
+      assert.equal(bib.mode, 'bible');
+      assert.equal(bib.hideFiles, true);
+      assert.ok(bib.verse && bib.verse.length === 2);
+      assert.equal(evaluate(p, { handle: 'alice', text: 'pure coal here', id: '3' }).filtered, true);
+      assert.equal(evaluate(p, { handle: 'alice', text: 'charcoal', id: '4' }).filtered, false);
+
+      // Pause disables filtering but keeps permanent per-user file hide
+      p.paused = true;
+      assert.equal(evaluate(p, { handle: 'spammer', text: 'hi', id: '1' }).filtered, false);
+      assert.equal(evaluate(p, { handle: 'bibleguy', text: 'hi', id: '2' }).hideFiles, true);
+
+      noteAvoided(p);
+      assert.equal(avoidedStats(p).total, 1);
+      savePrefs(p, file);
+      const reloaded = loadPrefs(file);
+      assert.equal(reloaded.avoided.total, 1);
+
+      const imported = loadPrefs(join(dir, 'other.json'));
+      const res = importFilters(imported, exportFilters(reloaded));
+      assert.equal(res.users, 2);
+      assert.equal(res.keywords, 1);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

@@ -34,6 +34,19 @@ While 7cli is open, your name carries the **7CLI** tag and counts toward live us
 | `/images [on\|off]` | Toggle auto-previewing incoming images |
 | `/older` | Load older messages |
 | `/who` | Show live game tags for recent chatters |
+| `/find <text>` | Search loaded messages |
+| `/u <handle>` | Show profile links and live tags |
+| `/mute <user\|#n> [mode]` | Mute user (`hide`, `soft`, `milady`, `coal`, `bible`) |
+| `/unmute <user>` | Unmute user |
+| `/block [-w] <word>` | Block keyword (`-w` for whole word) |
+| `/unblock <word>` | Remove blocked keyword |
+| `/peek <n>` | Show original unfiltered message `#n` |
+| `/muted` | List muted users, keywords, and coal avoided stats |
+| `/filter mode <mode>` | Set default filtering mode |
+| `/filter files [on\|off]` | Hide attachments for muted users (`/mute-files <user>` for permanent) |
+| `/pause` | Pause or resume filtering |
+| `/export [file]` / `/import <file>` | Backup or import filter lists (supports remiNET mute exports) |
+| `/alert add\|del\|list` | Highlight and ping on alert words (`/bell on\|off`) |
 | `/presence [on\|off]` | Toggle live 7CLI tag and presence reporting |
 | `/roll [max]` | Roll a number from 1 to `max` (default 100) |
 | `/flip` | Flip a coin |

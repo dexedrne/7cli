@@ -1,10 +1,12 @@
 #!/usr/bin/env node
 import { createInterface } from 'node:readline';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import { RChat, EMOJI } from '../lib/rchat.mjs';
 import { HubClient } from '../lib/hub.mjs';
 import { clearSession, loadSession, saveSession, sessionPath } from '../lib/session.mjs';
-import { firstUrlIn, mediaOf, osc8, renderImage } from '../lib/media.mjs';
+import { firstUrlIn, mediaOf, osc8, renderImage, shortMediaLabel } from '../lib/media.mjs';
+import { MODES, avoidedStats, evaluate, exportFilters, importFilters, loadPrefs, noteAvoided, prefsPath, savePrefs } from '../lib/filter.mjs';
 
 const HUB_URL = process.env.HUB_URL || 'https://sevensevenseven.net';
 const API_URL = process.env.REMILIA_API || 'https://www.remilia.net/api/v1';
@@ -204,7 +206,17 @@ async function main() {
     }
   }
 
-  const rl = createInterface({ input: process.stdin, output: process.stdout, prompt: `${green(`~${session.handle}`)}> ` });
+  const prefFile = prefsPath();
+  const prefs = loadPrefs(prefFile);
+  const persistPrefs = () => savePrefs(prefs, prefFile);
+
+  const ALL_CMDS = [
+    '/help', '/reply', '/react', '/view', '/open', '/images', '/older', '/who',
+    '/find', '/u', '/mute', '/unmute', '/muted', '/block', '/unblock', '/peek',
+    '/filter', '/pause', '/mute-files', '/export', '/import', '/alert', '/bell',
+    '/presence', '/roll', '/flip', '/shrug', '/logout', '/quit',
+  ];
+
   const numById = new Map();
   const idByNum = new Map();
   let seq = 0;
@@ -212,6 +224,33 @@ async function main() {
   const seenHandles = new Set([session.handle]);
   let lastSpeaker = null;
   let lastSpeakerAt = 0;
+
+  function completer(line) {
+    if (line.startsWith('/')) {
+      const m = /^(\S+)\s+(.*)$/.exec(line);
+      if (!m) {
+        const hits = ALL_CMDS.filter((c) => c.startsWith(line));
+        return [hits.length ? hits : ALL_CMDS, line];
+      }
+      const word = m[2];
+      if (word.startsWith('~') || /^\/(?:mute|unmute|mute-files|u)$/.test(m[1])) {
+        const clean = word.replace(/^~/, '').toLowerCase();
+        const prefix = word.startsWith('~') ? '~' : '';
+        const hits = [...seenHandles].filter((h) => h.startsWith(clean)).map((h) => prefix + h);
+        return [hits, word];
+      }
+      return [[], line];
+    }
+    const at = /(?:^|\s)(~[a-z0-9_.-]*)$/i.exec(line);
+    if (at) {
+      const clean = at[1].slice(1).toLowerCase();
+      const hits = [...seenHandles].filter((h) => h.startsWith(clean)).map((h) => '~' + h);
+      return [hits, at[1]];
+    }
+    return [[], line];
+  }
+
+  const rl = createInterface({ input: process.stdin, output: process.stdout, prompt: `${green(`~${session.handle}`)}> `, completer });
 
   function writeLine(text) {
     if (process.stdout.isTTY) {
@@ -236,35 +275,62 @@ async function main() {
   const CONT_PREFIX = '      ';
   const wrapWidth = () => Math.max(40, (process.stdout.columns || 80) - 8);
 
-  function formatBlock(m, { forceHeader = false } = {}) {
+  function isForMe(m, handle) {
+    if (handle === session.handle) return false;
+    const text = String(m.text || '').toLowerCase();
+    const meRe = new RegExp(`(^|\\s)[~@]${session.handle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i');
+    if (meRe.test(text)) return true;
+    if (m.reply_to_id) {
+      const parent = chat.get(String(m.reply_to_id));
+      if (parent && authorOf(parent).handle === session.handle) return true;
+    }
+    for (const w of prefs.alerts) if (w && text.includes(w)) return true;
+    return false;
+  }
+
+  function formatBlock(m, { forceHeader = false, bypassFilter = false } = {}) {
     const n = numberOf(m.id);
     const { handle } = authorOf(m);
     seenHandles.add(handle);
     const ts = msOf(m.created_at);
-    const sameGroup = !forceHeader && lastSpeaker === handle && ts - lastSpeakerAt >= 0 && ts - lastSpeakerAt < 5 * 60_000;
+    const f = bypassFilter ? { filtered: false, mode: null, hideFiles: false } : evaluate(prefs, { handle, text: m.text, id: m.id });
+    if (f.filtered && f.mode === 'hide') {
+      return { text: null, media: [], n, filtered: true, ping: false };
+    }
+
+    const sameGroup = !forceHeader && !f.filtered && lastSpeaker === handle && ts - lastSpeakerAt >= 0 && ts - lastSpeakerAt < 5 * 60_000;
     if (!forceHeader) {
-      lastSpeaker = handle;
+      lastSpeaker = f.filtered && f.mode === 'bible' ? null : handle;
       lastSpeakerAt = ts;
     }
 
-    const head = `${dim(fmtTime(ts))} ${dim(`#${n}`)}`;
+    const ping = !f.filtered && isForMe(m, handle);
+    const head = `${dim(fmtTime(ts))} ${dim(`#${n}`)}${ping ? ' ' + yellow('★') : ''}`;
     let speaker = '';
-    if (!sameGroup) {
+    if (f.filtered && f.mode === 'bible') {
+      speaker = ` ${dim('✝')} ${dim(f.verse[0])}:`;
+    } else if (!sameGroup) {
       const firstTag = (tagsByHandle.get(handle) || []).find((p) => p.tag);
       const badge = firstTag ? hexBadge(firstTag.tag, firstTag.colour, firstTag.url) + ' ' : '';
-      speaker = ` ${badge}${nameColor(handle, handle === session.handle)}:`;
+      speaker = ` ${badge}${f.filtered && f.mode === 'soft' ? dim(`~${handle}`) : nameColor(handle, handle === session.handle)}:`;
     }
     const firstPrefix = `${head}${speaker} `;
 
-    const cleanBody = sanitize(m.text || '').trim();
-    const media = mediaOf(m, SITE_URL);
-    const edited = m.edited_at ? dim(' (edited)') : '';
-    const reacts = (m.reactions || []).length
+    let cleanBody = sanitize(m.text || '').trim();
+    let media = f.hideFiles ? [] : mediaOf(m, SITE_URL);
+    if (f.filtered) {
+      if (f.mode === 'milady') cleanBody = 'milady';
+      else if (f.mode === 'coal') cleanBody = '[coal filtered]';
+      else if (f.mode === 'bible') cleanBody = f.verse[1];
+    }
+
+    const edited = m.edited_at && !f.filtered ? dim(' (edited)') : '';
+    const reacts = !f.filtered && (m.reactions || []).length
       ? ' ' + m.reactions.map((r) => `${r.emoji}${r.count}`).join(' ')
       : '';
 
     let replyTag = '';
-    if (m.reply_to_id) {
+    if (m.reply_to_id && !(f.filtered && f.mode === 'bible')) {
       const parent = chat.get(String(m.reply_to_id));
       if (parent) {
         const ph = authorOf(parent).handle;
@@ -275,18 +341,20 @@ async function main() {
     }
 
     const out = [];
+    const paint = (s) => (f.filtered ? dim(s) : s);
     if (cleanBody) {
       const wrapped = wrapText(cleanBody, wrapWidth());
       for (let i = 0; i < wrapped.length; i++) {
         const isLast = i === wrapped.length - 1;
-        out.push(`${i === 0 ? firstPrefix + replyTag : CONT_PREFIX}${wrapped[i]}${isLast ? edited + (media.length ? '' : reacts) : ''}`);
+        const suffix = isLast ? (f.filtered ? dim(` (/peek ${n})`) : edited + (media.length ? '' : reacts)) : '';
+        out.push(`${i === 0 ? firstPrefix + replyTag : CONT_PREFIX}${paint(wrapped[i])}${suffix}`);
       }
     }
 
     for (let i = 0; i < media.length; i++) {
       const item = media[i];
       const tag = item.kind === 'video' ? yellow('[vid]') : cyan('[img]');
-      const link = osc8(item.url, dim(item.url), NO_COLOR);
+      const link = osc8(item.url, dim(shortMediaLabel(item.url)), NO_COLOR);
       const hint = i === 0 ? dim(` (/view ${n})`) : '';
       const prefix = !cleanBody && i === 0 ? firstPrefix + replyTag : CONT_PREFIX;
       const tail = i === media.length - 1 ? reacts : '';
@@ -294,10 +362,11 @@ async function main() {
     }
 
     if (!cleanBody && !media.length) {
-      out.push(`${firstPrefix}${replyTag}${dim('(empty)')}${edited}${reacts}`);
+      const emptyLabel = f.hideFiles && mediaOf(m, SITE_URL).length ? dim(`[attachment hidden] (/peek ${n})`) : dim('(empty)');
+      out.push(`${firstPrefix}${replyTag}${emptyLabel}${edited}${reacts}`);
     }
 
-    return { text: out.join('\n'), media, n };
+    return { text: out.join('\n'), media, n, filtered: f.filtered, ping };
   }
 
   async function previewMessageImages(m, n) {
@@ -343,13 +412,17 @@ async function main() {
       lastSpeaker = null;
       writeLine(dim('  ─── older messages ───'));
     }
+    let avoidedDirty = false;
     for (const m of lines) {
       const block = formatBlock(m);
-      writeLine(block.text);
-      if (autoImages && !older && block.media.length) {
+      if (block.filtered) { noteAvoided(prefs); avoidedDirty = true; }
+      if (block.text !== null) writeLine(block.text);
+      if (block.ping && !older && prefs.bell && process.stdout.isTTY) process.stdout.write('\x07');
+      if (autoImages && !older && block.media.length && !block.filtered) {
         await previewMessageImages(m, block.n);
       }
     }
+    if (avoidedDirty) persistPrefs();
     if (older) {
       lastSpeaker = null;
       writeLine(dim('  ─── end older ───'));
@@ -360,7 +433,7 @@ async function main() {
     const n = numById.get(m.id);
     if (!n) return;
     const block = formatBlock(m, { forceHeader: true });
-    writeLine(dim(`  [updated #${n}]`) + '\n' + block.text);
+    if (block.text !== null) writeLine(dim(`  [updated #${n}]`) + '\n' + block.text);
   });
 
   chat.on('remove', (id) => {
@@ -407,20 +480,34 @@ async function main() {
     if (text === '/help' || text === '/h') {
       writeLine([
         '',
-        bold('  Commands:'),
+        bold('  Chat:'),
         '  /reply <n> <text>      Reply to message #n (alias: /r)',
         `  /react <n> <1-5|emoji> Toggle reaction (${EMOJI.map((e, i) => `${i + 1}=${e}`).join(' ')})`,
-        '  /view <n>              Preview image from #n inline (alias: /img)',
-        '  /open <n>              Open image/link from #n in browser',
+        '  /view <n> | /open <n>  Preview image inline or open in browser',
         '  /images [on|off]       Toggle auto-previewing incoming images',
-        '  /older                 Load older messages',
-        '  /who                   Show live game tags for recent chatters',
+        '  /find <text>           Search loaded messages',
+        '  /u <handle>            Show profile links and live tags',
+        '  /older | /who          Load older messages | show live game tags',
+        '  /roll [max] | /flip | /shrug [text]',
+        '',
+        bold('  Filters & Alerts:'),
+        '  /mute <user|#n> [mode] Mute user (modes: hide|soft|milady|coal|bible)',
+        '  /unmute <user>         Unmute user and clear overrides',
+        '  /block [-w] <word>     Block keyword (-w for whole word)',
+        '  /unblock <word>        Remove blocked keyword',
+        '  /peek <n>              Show original unfiltered message #n',
+        '  /muted                 List muted users, keywords, and coal avoided stats',
+        '  /filter mode <mode>    Set default filter mode (hide|soft|milady|coal|bible)',
+        '  /filter files [on|off] Hide attachments for muted users',
+        '  /mute-files <user>     Permanently hide attachments for one user',
+        '  /pause                 Pause or resume filtering',
+        '  /export [file] | /import <file>',
+        '  /alert add|del|list    Highlight & ping on alert words',
+        '  /bell [on|off]         Toggle terminal bell on mentions/alerts',
+        '',
+        bold('  Session:'),
         '  /presence [on|off]     Toggle live 7CLI tag and user count',
-        '  /roll [max]            Roll 1..max (default 100)',
-        '  /flip                  Flip a coin',
-        '  /shrug [text]          Append ¯\\_(ツ)_/¯',
-        '  /logout                Sign out and remove saved session',
-        '  /quit                  Leave chat and clear 7CLI tag',
+        '  /logout | /quit        Sign out | leave chat and clear 7CLI tag',
         '',
       ].join('\n'));
       return;
@@ -458,6 +545,186 @@ async function main() {
       clearSession(file);
       writeLine('  Signed out.');
       await shutdown(0);
+      return;
+    }
+
+    // --- Filters, alerts, search, profile ---
+    const findM = /^\/find\s+(.+)$/i.exec(text);
+    if (findM) {
+      const q = findM[1].trim().toLowerCase();
+      const hits = chat.all().filter((m) => String(m.text || '').toLowerCase().includes(q) || authorOf(m).handle.includes(q.replace(/^~/, ''))).slice(-20);
+      if (!hits.length) writeLine(dim(`  No matches for "${findM[1].trim()}".`));
+      else for (const m of hits) { const b = formatBlock(m, { forceHeader: true, bypassFilter: true }); if (b.text) writeLine(b.text); }
+      return;
+    }
+
+    const uM = /^\/u\s+~?([a-z0-9_.-]+)$/i.exec(text);
+    if (uM) {
+      const h = uM[1].toLowerCase();
+      const r = await hub.where([h]);
+      const live = r.ok && Array.isArray(r.data?.where?.[h]) ? r.data.where[h] : [];
+      const badges = live.map((p) => hexBadge(p.tag, p.colour, p.url)).join(' ');
+      const hubLink = `${HUB_URL.replace(/\/$/, '')}/u/${encodeURIComponent(h)}`;
+      const rnLink = `${SITE_URL}/~${encodeURIComponent(h)}`;
+      writeLine(`  ${nameColor(h, h === session.handle)} ${badges || dim('(offline)')}\n  ${dim('777:')} ${osc8(hubLink, cyan(hubLink), NO_COLOR)}\n  ${dim('rn: ')} ${osc8(rnLink, cyan(rnLink), NO_COLOR)}`);
+      return;
+    }
+
+    const muteM = /^\/mute\s+(\S+)(?:\s+(\S+))?$/i.exec(text);
+    if (muteM) {
+      let target = muteM[1].replace(/^[@~]/, '').toLowerCase();
+      if (/^#?\d+$/.test(target)) {
+        const msgId = idByNum.get(parseInt(target.replace(/^#/, ''), 10));
+        const msg = msgId ? chat.get(msgId) : null;
+        if (!msg) { writeLine(yellow(`  No message ${muteM[1]}.`)); return; }
+        target = authorOf(msg).handle;
+      }
+      const mode = muteM[2]?.toLowerCase();
+      if (mode && !MODES.includes(mode)) { writeLine(yellow(`  Modes: ${MODES.join(', ')}`)); return; }
+      prefs.muted[target] = { ...(prefs.muted[target] || {}), ...(mode ? { mode } : {}) };
+      persistPrefs();
+      writeLine(green(`  Muted ~${target}${mode ? ` (${mode})` : ''}.`));
+      return;
+    }
+
+    const unmuteM = /^\/unmute\s+[@~]?(\S+)$/i.exec(text);
+    if (unmuteM) {
+      const h = unmuteM[1].toLowerCase();
+      if (!prefs.muted[h]) { writeLine(dim(`  ~${h} is not muted.`)); return; }
+      delete prefs.muted[h];
+      persistPrefs();
+      writeLine(green(`  Unmuted ~${h}.`));
+      return;
+    }
+
+    const mfM = /^\/mute-files\s+[@~]?(\S+)(?:\s+(on|off))?$/i.exec(text);
+    if (mfM) {
+      const h = mfM[1].toLowerCase();
+      const cur = !!prefs.muted[h]?.files;
+      const next = mfM[2] ? mfM[2].toLowerCase() === 'on' : !cur;
+      prefs.muted[h] = { ...(prefs.muted[h] || {}), files: next };
+      if (!next) delete prefs.muted[h].files;
+      persistPrefs();
+      writeLine(green(`  Permanent attachment hide for ~${h}: ${next ? 'on' : 'off'}.`));
+      return;
+    }
+
+    const blockM = /^\/block\s+(?:(-w)\s+)?(.+)$/i.exec(text);
+    if (blockM) {
+      const whole = !!blockM[1];
+      const word = blockM[2].trim().toLowerCase();
+      const existing = prefs.keywords.find((k) => k.word === word);
+      if (existing) existing.whole = whole;
+      else prefs.keywords.push({ word, whole });
+      persistPrefs();
+      writeLine(green(`  Blocked "${word}" (${whole ? 'whole word' : 'contains'}).`));
+      return;
+    }
+
+    const unblockM = /^\/unblock\s+(.+)$/i.exec(text);
+    if (unblockM) {
+      const word = unblockM[1].trim().toLowerCase();
+      const before = prefs.keywords.length;
+      prefs.keywords = prefs.keywords.filter((k) => k.word !== word);
+      if (prefs.keywords.length === before) { writeLine(dim(`  "${word}" is not blocked.`)); return; }
+      persistPrefs();
+      writeLine(green(`  Unblocked "${word}".`));
+      return;
+    }
+
+    const peekM = /^\/peek\s+#?(\d+)$/i.exec(text);
+    if (peekM) {
+      const n = parseInt(peekM[1], 10);
+      const id = idByNum.get(n);
+      const msg = id ? chat.get(id) : null;
+      if (!msg) { writeLine(yellow(`  No message #${n}.`)); return; }
+      const b = formatBlock(msg, { forceHeader: true, bypassFilter: true });
+      if (b.text) writeLine(dim('  [peek] ') + b.text);
+      return;
+    }
+
+    if (text === '/muted' || text === '/stats') {
+      const st = avoidedStats(prefs);
+      const users = Object.entries(prefs.muted).map(([h, v]) => `~${h}${v.mode ? `(${v.mode})` : ''}${v.files ? '[no-files]' : ''}`);
+      const kws = prefs.keywords.map((k) => `${k.word}${k.whole ? '[word]' : ''}`);
+      writeLine([
+        `  Filter: mode=${bold(prefs.mode)} · ${prefs.paused ? yellow('paused') : green('active')} · hide-files=${prefs.hideFiles ? 'on' : 'off'}`,
+        `  Coal avoided: ${st.day} (24h) · ${st.week} (7d) · ${st.total} (all time)`,
+        `  Muted (${users.length}): ${users.length ? users.join(', ') : dim('none')}`,
+        `  Keywords (${kws.length}): ${kws.length ? kws.join(', ') : dim('none')}`,
+      ].join('\n'));
+      return;
+    }
+
+    if (text === '/pause' || text === '/filter pause' || text === '/filter resume') {
+      prefs.paused = text === '/filter pause' ? true : text === '/filter resume' ? false : !prefs.paused;
+      persistPrefs();
+      writeLine(prefs.paused ? yellow('  Filtering paused.') : green('  Filtering resumed.'));
+      return;
+    }
+
+    const fModeM = /^\/filter\s+mode\s+(\S+)$/i.exec(text);
+    if (fModeM) {
+      const mode = fModeM[1].toLowerCase();
+      if (!MODES.includes(mode)) { writeLine(yellow(`  Modes: ${MODES.join(', ')}`)); return; }
+      prefs.mode = mode;
+      persistPrefs();
+      writeLine(green(`  Filter mode set to ${mode}.`));
+      return;
+    }
+
+    const fFilesM = /^\/filter\s+files(?:\s+(on|off))?$/i.exec(text);
+    if (fFilesM) {
+      prefs.hideFiles = fFilesM[1] ? fFilesM[1].toLowerCase() === 'on' : !prefs.hideFiles;
+      persistPrefs();
+      writeLine(green(`  Hide attachments for muted users: ${prefs.hideFiles ? 'on' : 'off'}.`));
+      return;
+    }
+
+    const expM = /^\/export(?:\s+(.+))?$/i.exec(text);
+    if (expM) {
+      const dest = (expM[1] || '7cli-filters.json').trim();
+      try {
+        writeFileSync(dest, JSON.stringify(exportFilters(prefs), null, 2) + '\n', { mode: 0o600 });
+        writeLine(green(`  Exported filters to ${dest}.`));
+      } catch (e) { writeLine(red(`  Export failed: ${e.message}`)); }
+      return;
+    }
+
+    const impM = /^\/import\s+(.+)$/i.exec(text);
+    if (impM) {
+      try {
+        const raw = JSON.parse(readFileSync(impM[1].trim(), 'utf8'));
+        const added = importFilters(prefs, raw);
+        persistPrefs();
+        writeLine(green(`  Imported ${added.users} user(s) and ${added.keywords} keyword(s).`));
+      } catch (e) { writeLine(red(`  Import failed: ${e.message}`)); }
+      return;
+    }
+
+    const alertM = /^\/alert(?:\s+(add|del|list)(?:\s+(.+))?)?$/i.exec(text);
+    if (alertM) {
+      const sub = (alertM[1] || 'list').toLowerCase();
+      const w = (alertM[2] || '').trim().toLowerCase();
+      if (sub === 'add' && w) {
+        if (!prefs.alerts.includes(w)) prefs.alerts.push(w);
+        persistPrefs();
+        writeLine(green(`  Alert word added: "${w}".`));
+      } else if (sub === 'del' && w) {
+        prefs.alerts = prefs.alerts.filter((x) => x !== w);
+        persistPrefs();
+        writeLine(green(`  Alert word removed: "${w}".`));
+      } else {
+        writeLine(`  Alert words: ${prefs.alerts.length ? prefs.alerts.join(', ') : dim('none')} (bell: ${prefs.bell ? 'on' : 'off'})`);
+      }
+      return;
+    }
+
+    const bellM = /^\/bell(?:\s+(on|off))?$/i.exec(text);
+    if (bellM) {
+      prefs.bell = bellM[1] ? bellM[1].toLowerCase() === 'on' : !prefs.bell;
+      persistPrefs();
+      writeLine(green(`  Terminal bell: ${prefs.bell ? 'on' : 'off'}.`));
       return;
     }
 
