@@ -5,12 +5,15 @@ struct ChatView: View {
     let edge: StatusEdge?
     @AppStorage("layout") private var preference = Mode.auto
     @State private var bottom = true
+    @State private var terminalControlsHeight: CGFloat = 57
     @State private var focusedMessage: String?
     @FocusState private var typing: Bool
 
     var body: some View {
         GeometryReader { proxy in
             let panes = layout(proxy)
+            let terminal = panes.mode == .terminal
+            let controls = terminal ? panes.first : panes.second
             ZStack(alignment: .topLeading) {
                 VStack(spacing: 0) {
                     toolbar(panes.mode, width: panes.first.width)
@@ -21,45 +24,45 @@ struct ChatView: View {
                             .lineLimit(1).padding(10)
                     }
                     history(wide: panes.first.width >= 545, status: panes.mode == .terminal ? edge : nil)
-                    if panes.mode == .terminal {
-                        if panes.first.width > 535 && panes.first.height > 430 { shortcuts }
-                        composer
-                    }
+                    if terminal { Color.clear.frame(height: terminalControlsHeight) }
                 }
                 .frame(width: panes.first.width, height: panes.first.height)
                 .clipped()
                 .offset(x: panes.first.minX, y: panes.first.minY)
-                if panes.mode != .terminal {
-                    VStack(spacing: 0) {
-                        if panes.second.height >= 188 {
-                            if panes.mode == .book {
-                                TitleBar(label: "/who")
-                                roster
-                                if panes.second.height > 430, let target = session.reply ?? session.messages.last {
-                                    VStack(alignment: .leading, spacing: 9) {
-                                        Text(session.reply == nil ? "latest" : "replying to").foregroundStyle(Ink.dim)
-                                        speaker(target.handle) + Text(": ") + Text(verbatim: target.text)
-                                        HStack(spacing: 0) {
-                                            ForEach(Reaction.choices, id: \.self) { emoji in
-                                                Button(emoji) { Task { await session.react(emoji, to: target) } }
-                                                    .font(.title2).frame(maxWidth: .infinity, minHeight: 44)
-                                            }
-                                        }
-                                    }.lineLimit(2).font(.footnote.monospaced()).padding(12).background(Ink.bar)
+
+                // Keep the same TextField and focus as the keyboard covers a fold.
+                VStack(spacing: 0) {
+                    if panes.mode == .book && controls.height >= 188 {
+                        TitleBar(label: "/who")
+                        roster
+                        if panes.second.height > 430, let target = session.reply ?? session.visibleMessages.last {
+                            VStack(alignment: .leading, spacing: 9) {
+                                Text(session.reply == nil ? "latest" : "replying to").foregroundStyle(Ink.dim)
+                                speaker(target.handle) + Text(": ") + Text(verbatim: target.text)
+                                HStack(spacing: 0) {
+                                    ForEach(Reaction.choices, id: \.self) { emoji in
+                                        Button(emoji) { Task { await session.react(emoji, to: target) } }
+                                            .font(.title2).frame(maxWidth: .infinity, minHeight: 44)
+                                    }
                                 }
-                            }
-                            shortcuts
-                        }
-                        composer
-                        if panes.mode == .flex && panes.second.height > 292 && !typing {
-                            Keypad(session: session).padding(.horizontal, 7).padding(.vertical, 5)
+                            }.lineLimit(2).font(.footnote.monospaced()).padding(12).background(Ink.bar)
                         }
                     }
-                    .frame(width: panes.second.width, height: panes.second.height, alignment: .top)
-                    .background(Ink.bg)
-                    .clipped()
-                    .offset(x: panes.second.minX, y: panes.second.minY)
+                    if terminal ? controls.width > 535 && controls.height > 430 : controls.height >= 188 {
+                        shortcuts
+                    }
+                    composer
+                    if panes.mode == .flex && controls.height > 292 && !typing {
+                        Keypad(session: session).padding(.horizontal, 7).padding(.vertical, 5)
+                    }
                 }
+                .frame(width: controls.width)
+                .onGeometryChange(for: CGFloat.self) { terminal ? $0.size.height : 0 } action: { height in
+                    if height > 0 { terminalControlsHeight = height }
+                }
+                .frame(height: controls.height, alignment: terminal ? .bottom : .top)
+                .clipped()
+                .offset(x: controls.minX, y: controls.minY)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .background(alignment: .bottom) {
@@ -117,8 +120,8 @@ struct ChatView: View {
     }
 
     private var filtered: [Message] {
-        if session.query.isEmpty { return session.messages }
-        return session.messages.filter {
+        if session.query.isEmpty { return session.visibleMessages }
+        return session.visibleMessages.filter {
             $0.text.localizedCaseInsensitiveContains(session.query) ||
             ("~" + $0.handle).localizedCaseInsensitiveContains(session.query)
         }
@@ -139,16 +142,14 @@ struct ChatView: View {
                         row(message, wide: wide, status: status)
                     }
                     Color.clear.frame(height: 4).id("end")
+                        .onScrollVisibilityChange(threshold: 0.1) { bottom = $0 }
                 }.padding(.vertical, 8)
             }
             .defaultScrollAnchor(.bottom)
             .onScrollGeometryChange(for: CGSize.self) { $0.containerSize } action: { _, _ in
                 if bottom { scroll.scrollTo("end", anchor: .bottom) }
             }
-            .onScrollGeometryChange(for: Bool.self) { geo in
-                geo.visibleRect.maxY >= geo.contentSize.height - 12
-            } action: { _, close in bottom = close }
-            .onChange(of: session.messages.last?.id) { old, _ in
+            .onChange(of: session.visibleMessages.last?.id) { old, _ in
                 if bottom || old == nil { scroll.scrollTo("end", anchor: .bottom) }
             }
             .onChange(of: focusedMessage) { _, id in
@@ -176,7 +177,7 @@ struct ChatView: View {
     }
 
     private func row(_ message: Message, wide: Bool, status: StatusEdge?) -> some View {
-        let parent = session.messages.first { $0.id == message.reply }
+        let parent = message.reply.flatMap { id in session.messages.first { $0.id == id && !session.muted.contains($0.handle) } }
         return HStack(alignment: .top, spacing: 9) {
             if status == nil && (wide || message.date != nil) {
                 Text(timestamp(message)).font(.system(.caption, design: .monospaced))
@@ -234,6 +235,9 @@ struct ChatView: View {
         .contextMenu {
             if status != nil { Text(timestamp(message)) }
             Button("Reply", systemImage: "arrowshape.turn.up.left") { session.reply = message }
+            if message.handle != session.handle?.lowercased() {
+                Button("Mute ~\(message.handle)", systemImage: "speaker.slash") { session.setMuted(message.handle, true) }
+            }
             Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = message.text }
             ForEach(Reaction.choices, id: \.self) { emoji in
                 Button(emoji) { Task { await session.react(emoji, to: message) } }
@@ -271,7 +275,7 @@ struct ChatView: View {
                 TextField("message or /help", text: $session.draft)
                     .frame(minWidth: 74, maxWidth: .infinity)
                     .autocorrectionDisabled().textInputAutocapitalization(.never).focused($typing)
-                    .submitLabel(.send).onSubmit { Task { await session.submit() } }
+                    .submitLabel(.send).onSubmit { typing = true; Task { await session.submit() } }
                 Button { Task { await session.submit() } } label: {
                     Image(systemName: session.working ? "ellipsis" : "return")
                         .font(.headline.bold()).foregroundStyle(Ink.bg)
@@ -320,15 +324,18 @@ struct ChatView: View {
         case "/older": Task { await session.refresh(older: true) }
         case "/logout": session.confirmLogout = true
         default:
-            if !session.draft.hasPrefix("/") { session.draft = command + " " + session.draft }
-            else { session.draft = command + " " }
+            session.insertCommand(command)
         }
     }
 
     private var roster: some View {
-        let speakers = Set(session.messages.map(\.handle)).sorted()
+        let speakers = Set(session.visibleMessages.map(\.handle)).sorted()
         return ScrollView {
             VStack(alignment: .leading, spacing: 0) {
+                ForEach(session.muted.sorted(), id: \.self) { handle in
+                    Button("Unmute ~\(handle)") { session.setMuted(handle, false) }
+                        .frame(minHeight: 44).foregroundStyle(Ink.dim)
+                }
                 ForEach(speakers, id: \.self) { handle in
                     Button {
                         session.reply = session.messages.last { $0.handle == handle }
@@ -350,6 +357,7 @@ struct ChatView: View {
             ("/r", "[~user] message"), ("/react", "[~user] 1–5   😹 🤍 👍 😮 🔥"),
             ("/who", "recent speakers"), ("/find", "search loaded chat"), ("/older", "earlier messages"),
             ("/roll", "[maximum]"), ("/flip", "flip a coin"), ("/shrug", "[message]"),
+            ("/mute", "~user"), ("/unmute", "~user"), ("//", "literal slash"),
             ("/presence", "on / off · public tag"), ("/logout", "sign out")
         ]
         return ScrollView {
@@ -378,7 +386,7 @@ private struct Keypad: View {
     @State private var symbols = false
 
     var body: some View {
-        let rows = symbols ? ["1234567890", "-_+=:;()@", "!?.,#&*"] : ["qwertyuiop", "asdfghjkl", "zxcvbnm"]
+        let rows = symbols ? ["1234567890", "-_+=:;()@", "!?.,#&*'\""] : ["qwertyuiop", "asdfghjkl", "zxcvbnm"]
         VStack(spacing: 6) {
             ForEach(rows, id: \.self) { line in
                 HStack(spacing: 5) {

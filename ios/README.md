@@ -35,19 +35,23 @@ On the Duo, message times use the space beneath the system status area. Hold a l
 
 ## Commands
 
-Tap a message to reply. Hold to copy or react. The green handle opens the command list. The ellipsis menu also controls layout, public presence and sign-out.
+Tap a message to reply. Hold to copy, react or mute the sender. The green handle opens the command list. The ellipsis menu also controls layout, public presence and sign-out.
 
 | Input | Result |
 | --- | --- |
 | `/help` | Open the command list |
-| `/r [~name] text` or `/reply` | Reply to a selected line or the last matching message |
+| `/r [~name] text` or `/reply` | Reply to a selected line, the named user, or the last visible message from someone else |
 | `/react [~name] 1–5` | Toggle 😹 🤍 👍 😮 🔥 in that order |
+| `/mute ~name` or `/unmute ~name` | Hide or restore a speaker on this phone. Open `/muted` to see and undo mutes. |
+| `//help` | Send the literal text `/help` |
 | `/find words` | Filter loaded messages. Run `/find` alone to clear. |
 | `/who` | Recent speakers with their live 777 tags |
 | `/older` | Fetch the previous page when available |
 | `/presence on` or `/presence off` | Opt into or leave the public 7CLI tag and active count on 777 |
 | `/roll [max]`, `/flip`, `/shrug [text]` | Send a roll, coin flip or shrug |
 | `/logout` | Confirm sign-out for this phone |
+
+Mutes are stored locally per account. If sign-in expires, signing back into the same account restores the unsent draft and reply while the app stays open. After a break, chat checks up to three extra pages for missed messages. Use `/older` for earlier pages.
 
 Presence defaults to off. Chat reads and posts go to RemiliaNET. The app sends recent handles to 777 to look up game tags. Turning on presence also reports activity and reactions to 777. Sign-out clears the local token and requests revocation. The app only refreshes chat in the foreground. Desktop game commands, file uploads and background notifications are outside this build.
 

@@ -87,6 +87,21 @@ private final class Mock: URLProtocol, @unchecked Sendable {
         let s = Session(client: client, restore: false)
         s.preview()
         precondition(s.demo && s.messages.count == 15)
+        s.reply = s.messages.last
+        s.draft = "/mute ~Ribbon"
+        await s.submit()
+        precondition(s.reply == nil && s.muted == ["ribbon"] && !s.visibleMessages.contains { $0.handle == "ribbon" })
+        s.draft = "/r"
+        await s.submit()
+        precondition(s.reply?.id == "14")
+        s.draft = "/unmute ribbon"
+        await s.submit()
+        precondition(s.visibleMessages.count == 15)
+        s.draft = "/r keep this draft"
+        s.insertCommand("/find")
+        precondition(s.draft == "/find keep this draft")
+        let literal = try outgoingText("//help")
+        precondition(literal == "/help")
         s.draft = "/find chips"
         await s.submit()
         precondition(s.query == "chips")
@@ -100,6 +115,7 @@ private final class Mock: URLProtocol, @unchecked Sendable {
         let sample = #"{"data":{"messages":[{"id":"10","author":{"handle":"Test"},"text":"hi","created_at":"2026-12-21T01:23:42.238Z"},{"id":9}],"next_cursor":9,"has_more":true}}"#
         q.add([
             .init("/cli/start", nil, #"{"code":"ABC&DEF","secret":"mock","expiresIn":300}"#, body: [:]),
+            .init("/cli/poll", nil, "{}", 503, body: ["code":"ABC&DEF","secret":"mock"]),
             .init("/cli/poll", nil, #"{"status":"ok","handle":"tester","cliToken":"local"}"#,
                   body: ["code":"ABC&DEF","secret":"mock"]),
             .init("/cli/token", "local", #"{"token":"one","cliToken":"rotated"}"#, body: ["silent":true]),
@@ -114,6 +130,8 @@ private final class Mock: URLProtocol, @unchecked Sendable {
             .init(messages+"/10/reactions", "two", "{}", body: ["is_reacted":false,"emoji":"🔥"]),
             .init(page, "two", sample),
             .init(messages, "two", "{}", 429, body: ["text":"keep this"]),
+            .init(page, "two", #"{"messages":[{"id":13},{"id":14}],"has_more":true,"next_cursor":13}"#),
+            .init(page+"&before=13", "two", #"{"messages":[{"id":12},{"id":11},{"id":10}],"has_more":true,"next_cursor":10}"#),
             .init("/cli/logout", "rotated", "{}", body: [:])
         ])
         await s.start()
@@ -125,9 +143,10 @@ private final class Mock: URLProtocol, @unchecked Sendable {
         precondition(s.messages.map(\.id) == ["9","10"] && s.messages.last?.date != nil)
         await s.refresh(older: true)
         precondition(s.messages.map(\.id) == ["8","9","10"] && s.cursor == nil)
+        s.reply = s.messages.first
         s.draft = "/r ~test hi!"
         await s.submit()
-        precondition(s.draft.isEmpty && s.error == nil)
+        precondition(s.draft.isEmpty && s.error == nil && s.reply == nil)
         s.draft = "/react 5"
         await s.submit()
         precondition(s.draft.isEmpty && s.error == nil)
@@ -140,9 +159,36 @@ private final class Mock: URLProtocol, @unchecked Sendable {
         s.draft = "keep this"
         await s.submit()
         precondition(s.error != nil && s.draft == "keep this")
+        await s.refresh()
+        precondition(s.messages.map(\.id) == ["8","9","10","11","12","13","14"] && s.cursor == nil)
         await s.logout()
         q.check()
         precondition(saved == nil && s.handle == nil && s.messages.isEmpty && s.draft.isEmpty)
-        print("PASS · layouts, preview, auth, token rotation, 401 retry, history, replies, reactions, failure and logout")
+        let history = (1...501).map { "{\"id\":\($0)}" }.joined(separator: ",")
+        try client.setAccount(Account(cliToken: "later", handle: "tester"))
+        s.handle = "tester"
+        q.add([
+            .init("/cli/token", "later", #"{"token":"three"}"#, body: ["silent":true]),
+            .init(page, "three", #"{"messages":[{"id":502}],"has_more":true,"next_cursor":502}"#),
+            .init(page+"&before=502", "three", "{\"messages\":[\(history)],\"has_more\":false}"),
+            .init(page, "three", #"{"messages":[{"id":502}],"has_more":true,"next_cursor":502}"#),
+            .init(messages, "three", "{}", 401, body: ["text":"unsent", "reply_to_id":"502"]),
+            .init("/cli/token", "later", "{}", 401, body: ["silent":true]),
+            .init("/cli/poll", nil, #"{"status":"ok","handle":"tester","cliToken":"again"}"#,
+                  body: ["code":"ABC&DEF","secret":"mock"])
+        ])
+        await s.refresh()
+        await s.refresh(older: true)
+        await s.refresh()
+        precondition(s.messages.count == 502 && s.cursor == nil)
+        s.reply = s.messages.last
+        s.draft = "unsent"
+        await s.submit()
+        precondition(s.handle == nil && s.draft.isEmpty && saved == nil)
+        s.login = login
+        await s.poll(login)
+        precondition(s.handle == "tester" && s.draft == "unsent" && s.reply?.id == "502")
+        q.check()
+        print("PASS · layouts, preview, mute, drafts, sign-in retry, token rotation, 401, gap recovery, history, replies, reactions and logout")
     }
 }

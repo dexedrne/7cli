@@ -5,6 +5,11 @@ import Observation
 final class Session {
     let client: Client
     var handle: String?
+    private(set) var muted = Set<String>()
+    var visibleMessages: [Message] { muted.isEmpty ? messages : messages.filter { !muted.contains($0.handle) } }
+    private var interruptedDraft: (user: String, text: String, target: Message?)?
+    private var historyLimit = 500
+    private var pendingOlder = false
     var login: Login?
     var starting = false
     var demo = false
@@ -31,9 +36,28 @@ final class Session {
         if restore {
             do {
                 try client.restore()
-                handle = client.account?.handle
+                if let user = client.account?.handle { signedIn(user) }
             } catch { self.error = error.localizedDescription }
         }
+    }
+
+    private func signedIn(_ user: String) {
+        handle = user
+        muted = Set(UserDefaults.standard.stringArray(forKey: "muted." + user.lowercased()) ?? [])
+        if let interruptedDraft, interruptedDraft.user == user {
+            draft = interruptedDraft.text
+            reply = interruptedDraft.target
+        }
+        interruptedDraft = nil
+    }
+
+    func setMuted(_ name: String, _ hide: Bool) {
+        guard let handle, name != handle.lowercased() else { error = "You can’t mute yourself."; return }
+        if hide {
+            muted.insert(name)
+            if reply?.handle == name { reply = nil }
+        } else { muted.remove(name) }
+        if !demo { UserDefaults.standard.set(Array(muted), forKey: "muted." + handle.lowercased()) }
     }
 
     func start() async {
@@ -54,7 +78,16 @@ final class Session {
         do {
             while Date() < expiry, login?.id == ticket.id {
                 try await Task.sleep(for: .seconds(2))
-                let data = try await client.hub("cli/poll", ["code": ticket.code, "secret": ticket.secret])
+                guard login?.id == ticket.id, Date() < expiry else { break }
+                let data: Data
+                do {
+                    data = try await client.hub("cli/poll", ["code": ticket.code, "secret": ticket.secret])
+                } catch let issue as URLError where issue.code != .cancelled {
+                    continue
+                } catch ChatError.http(let code) where code == 429 || (500...599).contains(code) {
+                    try await Task.sleep(for: .seconds(3))
+                    continue
+                }
                 try Task.checkCancellation()
                 guard login?.id == ticket.id else { return }
                 let result = try JSONDecoder().decode(Poll.self, from: data)
@@ -63,7 +96,7 @@ final class Session {
                     guard let token = result.cliToken, let user = result.handle,
                           !token.isEmpty, !user.isEmpty else { throw ChatError.malformed }
                     try client.setAccount(Account(cliToken: token, handle: user))
-                    handle = user
+                    signedIn(user)
                     login = nil
                     return
                 }
@@ -86,6 +119,9 @@ final class Session {
         reply = nil
         messages = []
         mine.removeAll()
+        muted.removeAll()
+        pendingOlder = false
+        historyLimit = 500
         tags = [:]
         error = nil
         status = nil
@@ -122,6 +158,7 @@ final class Session {
     private func failed(_ issue: Error, polling: Bool = false) {
         if Task.isCancelled { return }
         if issue as? ChatError == .expired {
+            if let handle, !draft.isEmpty { interruptedDraft = (handle, draft, reply) }
             reset()
             error = issue.localizedDescription
         } else if polling {
@@ -139,7 +176,7 @@ final class Session {
             guard !Task.isCancelled, id == accountID else { return }
             if nextTags < Date.now {
                 nextTags = Date.now.addingTimeInterval(60)
-                let handles = Set(messages.suffix(100).map(\.handle))
+                let handles = Set(visibleMessages.suffix(100).map(\.handle))
                 if !handles.isEmpty,
                    let data = try? await client.hub("api/where", ["handles": Array(handles)]),
                    let locations = try? JSONDecoder().decode(Locations.self, from: data),
@@ -152,24 +189,48 @@ final class Session {
     }
 
     func refresh(older: Bool = false) async {
-        guard !demo, handle != nil, !fetching else { return }
+        guard !demo, handle != nil else { return }
+        if fetching {
+            if older { pendingOlder = true }
+            return
+        }
         if older && cursor == nil { error = "No earlier messages available."; return }
         let id = accountID
         fetching = true
-        defer { if id == accountID { fetching = false } }
         do {
-            let page = try await client.page(before: older ? cursor : nil)
-            guard id == accountID, !Task.isCancelled else { return }
-            if older || messages.isEmpty { cursor = page.has_more == false ? nil : page.next_cursor }
-            var updated = Message.merged(messages, with: page.messages, history: older)
-            if !older && updated.count > 500 {
-                updated = Array(updated.suffix(500))
+            var page = try await client.page(before: older ? cursor : nil)
+            var batch = page.messages
+            let known = Set(messages.map(\.id))
+            var gap = !older && !known.isEmpty && !batch.isEmpty && !batch.contains { known.contains($0.id) }
+            // Bound automatic catch-up. Longer gaps remain reachable with /older.
+            for _ in 0..<3 {
+                guard gap, id == accountID, page.has_more != false, let before = page.next_cursor else { break }
+                try Task.checkCancellation()
+                page = try await client.page(before: before)
+                batch += page.messages
+                gap = !page.messages.contains { known.contains($0.id) }
+                if page.messages.isEmpty || page.next_cursor == before { break }
+            }
+            guard id == accountID else { return }
+            try Task.checkCancellation()
+            if older || messages.isEmpty || gap { cursor = page.has_more == false ? nil : page.next_cursor }
+            if gap && cursor != nil { error = "Chat caught up. Use /older for earlier messages." }
+            var updated = Message.merged(gap ? [] : messages, with: batch, history: older)
+            if older { historyLimit = max(historyLimit, updated.count) }
+            if updated.count > historyLimit {
+                updated = Array(updated.suffix(historyLimit))
                 cursor = updated.first?.id
             }
             if messages != updated { messages = updated }
             status = nil
         } catch {
             if id == accountID { failed(error, polling: !older) }
+        }
+        guard id == accountID else { return }
+        fetching = false
+        if pendingOlder {
+            pendingOlder = false
+            if !Task.isCancelled && !older { await refresh(older: true) }
         }
     }
 
@@ -196,18 +257,32 @@ final class Session {
         } catch { if id == accountID { failed(error) } }
     }
 
+    func insertCommand(_ command: String) {
+        if draft.hasPrefix("/") && !draft.hasPrefix("//") {
+            draft = String(draft.drop(while: { !$0.isWhitespace }).drop(while: \.isWhitespace))
+        }
+        draft = command + (command == "//" ? "" : " ") + draft
+    }
+
     func submit() async {
+        let original = draft
         let line = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !working, !line.isEmpty, handle != nil else { return }
         error = nil
         let parts = line.split(maxSplits: 1, whereSeparator: \.isWhitespace)
         let command = parts[0].lowercased()
         var rest = parts.count > 1 ? String(parts[1]) : ""
-        var target = reply
+        let selected = reply
+        var target = selected
         var body = line
         switch command {
         case "/help": showHelp = true
-        case "/who": showWho = true
+        case "/who", "/muted": showWho = true
+        case "/mute", "/unmute":
+            let name = rest.lowercased().replacing(/^[@~]/, with: "")
+            guard name.wholeMatch(of: /[a-z0-9_.-]+/) != nil else { error = "Enter a handle."; return }
+            setMuted(name, command == "/mute")
+            if error != nil { return }
         case "/find": query = rest
         case "/older": await refresh(older: true)
         case "/logout": confirmLogout = true
@@ -219,9 +294,11 @@ final class Session {
                 if rest.hasPrefix("~") {
                     let args = rest.dropFirst().split(maxSplits: 1, whereSeparator: \.isWhitespace)
                     guard let name = args.first else { error = "Enter a handle."; return }
-                    target = messages.last { $0.handle == name.lowercased() }
+                    target = visibleMessages.last { $0.handle == name.lowercased() }
                     rest = args.count > 1 ? String(args[1]) : ""
-                } else { target = target ?? messages.last }
+                } else if target == nil {
+                    target = visibleMessages.last { command == "/react" || $0.handle != handle?.lowercased() }
+                }
                 guard let target else { error = "No matching message loaded."; return }
                 if command == "/react" {
                     let choices = Reaction.choices
@@ -243,7 +320,8 @@ final class Session {
                 if let target { payload["reply_to_id"] = target.id }
                 try await client.chat(body: payload)
                 guard id == accountID else { return }
-                if draft.trimmingCharacters(in: .whitespacesAndNewlines) == line { draft = ""; reply = nil }
+                if draft.hasPrefix(original) { draft.removeFirst(original.count) }
+                if reply?.id == selected?.id { reply = nil }
                 query = ""
                 await refresh()
             } catch { if id == accountID { failed(error) } }

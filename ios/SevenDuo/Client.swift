@@ -48,6 +48,7 @@ private final class NoRedirect: NSObject, URLSessionTaskDelegate {
 final class Client {
     private let transport: URLSession
     private var bearer: (token: String, expiry: Date)?
+    private var sessionID = UUID()
     private var renewing: Task<String, Error>?
     private(set) var account: Account?
     private let persist: (Account?) throws -> Void
@@ -64,6 +65,7 @@ final class Client {
 
     func setAccount(_ value: Account?) throws {
         try persist(value)
+        sessionID = UUID()
         renewing?.cancel()
         renewing = nil
         bearer = nil
@@ -135,9 +137,12 @@ final class Client {
             url.append(queryItems: [URLQueryItem(name: "limit", value: "50")])
             if let before { url.append(queryItems: [URLQueryItem(name: "before", value: before)]) }
         }
+        let id = sessionID
         for attempt in 0...1 {
+            guard id == sessionID else { throw CancellationError() }
             let token = try await access()
             try Task.checkCancellation()
+            guard id == sessionID else { throw CancellationError() }
             do {
                 return try await request(url, body, token)
             } catch ChatError.http(401) where attempt == 0 {

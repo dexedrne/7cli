@@ -154,6 +154,7 @@ enum ChatError: LocalizedError, Equatable {
 func outgoingText(_ input: String) throws -> String {
     let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
     guard trimmed.hasPrefix("/") else { return trimmed }
+    if trimmed.hasPrefix("//") { return String(trimmed.dropFirst()) }
     let pieces = trimmed.split(maxSplits: 1, whereSeparator: \.isWhitespace)
     let rest = pieces.count > 1 ? String(pieces[1]) : ""
     switch pieces[0].lowercased() {
