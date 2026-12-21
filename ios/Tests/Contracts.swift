@@ -61,6 +61,24 @@ private final class Mock: URLProtocol, @unchecked Sendable {
         precondition(keyboard.first.maxY <= 425 && keyboard.second.isEmpty)
         precondition(Panels(.init(width: 466, height: 678), division: nil, preference: .auto).mode == .terminal)
         precondition(Panels(screen, division: nil, preference: .flex).second.minY == 465)
+        let landscape = CGSize(width: 951, height: 635)
+        let flat = Panels(landscape, division: nil, preference: .auto)
+        precondition(flat.mode == .terminal && flat.first.size == landscape && flat.second.isEmpty)
+        let status = StatusEdge.edge(in: landscape, regions: [
+            CGRect(x: 880, y: 24, width: 40, height: 88),
+            CGRect(x: 867, y: 0, width: 84, height: 210)
+        ])
+        precondition(status == StatusEdge(width: 84, bottom: 210, leading: false))
+        precondition(StatusEdge.edge(in: screen, regions: []) == nil)
+        let left = CGRect(x: 0, y: 0, width: 84, height: 174)
+        precondition(StatusEdge.edge(in: screen, regions: [left])?.leading == true)
+        precondition(StatusEdge.edge(in: .init(width: 466, height: 282), regions: [left]) == nil)
+        let manual = Panels(landscape, division: nil, preference: .book)
+        precondition(manual.mode == .book && manual.first.width == manual.second.width)
+        let narrow = Panels(screen, division: CGRect(x: 80, y: 0, width: 30, height: 890), preference: .auto)
+        precondition(narrow.mode == .terminal && narrow.first.minX == 110 && narrow.first.maxX == screen.width)
+        let outside = Panels(screen, division: CGRect(x: 0, y: 1100, width: 626, height: 40), preference: .auto)
+        precondition(outside.first.size == screen && outside.mode == .terminal)
         let q = Mock.responses
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [Mock.self]

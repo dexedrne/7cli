@@ -168,6 +168,24 @@ func outgoingText(_ input: String) throws -> String {
 
 enum Mode: String, CaseIterable { case auto = "Auto", terminal = "Terminal", flex = "Flex", book = "Book" }
 
+struct StatusEdge: Equatable {
+    let width: CGFloat
+    let bottom: CGFloat
+    let leading: Bool
+
+    static func edge(in size: CGSize, regions: [CGRect]) -> StatusEdge? {
+        // Only reclaim the space below a side-mounted status area.
+        let side = regions.filter {
+            $0.minY <= 1 && $0.maxY > 0 && $0.width >= 44 && $0.width < size.width / 3 &&
+                ($0.minX <= 1 || $0.maxX >= size.width - 1)
+        }.max { $0.width < $1.width }
+        guard let side, size.height - side.maxY >= 170 else { return nil }
+        let leading = side.minX <= 1
+        let width = leading ? side.maxX : size.width - side.minX
+        return StatusEdge(width: width, bottom: side.maxY, leading: leading)
+    }
+}
+
 struct Panels {
     let mode: Mode
     let first: CGRect
@@ -175,40 +193,33 @@ struct Panels {
 
     init(_ size: CGSize, division: CGRect?, preference: Mode) {
         let bounds = CGRect(origin: .zero, size: size)
-        var split = division
+        let gap = division?.intersection(bounds)
+        let split = gap.flatMap { $0.isNull ? nil : $0 }
         var layout = preference
-        if let division {
+        if let division, split != nil {
             layout = division.width > division.height ? .flex : .book
-        } else if preference == .auto {
-            layout = size.width >= 760 ? .book : .terminal
         }
-        if layout == .book && (size.width >= 540 || division != nil) {
-            let middle = size.width * (preference == .auto ? 0.60 : 0.5)
-            split = split ?? CGRect(x: middle - 1, y: 0, width: 2, height: size.height)
-            if let split {
-                first = CGRect(x: 0, y: 0, width: max(0, split.minX), height: size.height)
-                second = CGRect(x: split.maxX, y: 0, width: max(0, size.width - split.maxX), height: size.height)
-                mode = layout
-                return
+        var primary = bounds
+        var secondary = CGRect.zero
+        if layout == .book && (size.width >= 540 || split != nil) {
+            let cut = split ?? CGRect(x: size.width / 2 - 1, y: 0, width: 2, height: size.height)
+            primary.size.width = cut.minX
+            secondary = CGRect(x: cut.maxX, y: 0, width: size.width - cut.maxX, height: size.height)
+            if min(primary.width, secondary.width) < 235 {
+                primary = primary.width >= secondary.width ? primary : secondary
+                secondary = .zero
+            }
+        } else if layout == .flex && (size.height >= 330 || split != nil) {
+            let cut = split ?? CGRect(x: 0, y: size.height / 2 - 20, width: size.width, height: 40)
+            primary.size.height = cut.minY
+            secondary = CGRect(x: 0, y: cut.maxY, width: size.width, height: size.height - cut.maxY)
+            if min(primary.height, secondary.height) < 145 {
+                primary = primary.height >= secondary.height ? primary : secondary
+                secondary = .zero
             }
         }
-        if layout == .flex {
-            let gap = split ?? CGRect(x: 0, y: size.height / 2 - 20, width: size.width, height: 40)
-            if gap.minY >= 100 && size.height - gap.maxY >= 58 {
-                first = CGRect(x: 0, y: 0, width: size.width, height: gap.minY)
-                second = CGRect(x: 0, y: gap.maxY, width: size.width, height: size.height - gap.maxY)
-                mode = .flex
-                return
-            }
-            if gap.minY >= 100 {
-                first = CGRect(x: 0, y: 0, width: size.width, height: min(size.height, gap.minY))
-                second = .zero
-                mode = .terminal
-                return
-            }
-        }
-        first = bounds
-        second = .zero
-        mode = .terminal
+        first = primary
+        second = secondary
+        mode = secondary.isEmpty ? .terminal : layout
     }
 }

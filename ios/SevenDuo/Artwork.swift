@@ -74,6 +74,13 @@ struct Credits: View {
 }
 
 extension GeometryProxy {
+    var statusEdge: StatusEdge? {
+        if #available(iOS 27.1, *), activeFold == nil {
+            return StatusEdge.edge(in: size, regions: reservedRegions(kind: .occlusion).map(\.frame))
+        }
+        return nil
+    }
+
     var activeFold: CGRect? {
         if #available(iOS 27.1, *) { return reservedRegions(kind: .division).first?.frame }
         return nil
@@ -83,12 +90,20 @@ extension GeometryProxy {
 struct LoginScreen: View {
     let session: Session
     @Binding var browser: Login?
+    let edge: StatusEdge?
 
     var body: some View {
         GeometryReader { proxy in
             let panes = Panels(proxy.size, division: proxy.activeFold, preference: .terminal)
             if panes.second.isEmpty {
-                centered { VStack(spacing: 26) { banner; actions } }
+                centered {
+                    VStack(spacing: 26) {
+                        banner
+                            .padding(edge?.leading == true ? .leading : .trailing, edge?.width ?? 0)
+                        actions
+                    }
+                }.frame(width: panes.first.width, height: panes.first.height)
+                    .offset(x: panes.first.minX, y: panes.first.minY)
             } else {
                 ZStack(alignment: .topLeading) {
                     centered { banner }.frame(width: panes.first.width, height: panes.first.height)
@@ -101,7 +116,7 @@ struct LoginScreen: View {
 
     private func centered<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
         ScrollView {
-            content().frame(maxWidth: 460).padding(22).frame(maxWidth: .infinity)
+            content().frame(maxWidth: .infinity).padding(22)
         }.defaultScrollAnchor(.center, for: .alignment)
     }
 

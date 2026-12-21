@@ -14,18 +14,22 @@ These simulator previews use fictional chat and fixed viewport sizes. Tap **Try 
 
 Open [SevenDuo.xcodeproj](SevenDuo.xcodeproj) in Xcode 27.2 or later. Choose the SevenDuo scheme and an iPhone simulator, then run. For your own phone, select your development team under Signing & Capabilities and choose the device. Use a unique bundle identifier if Xcode asks for one. The deployment target is iOS 18. Native fold detection needs iOS 27.1 or newer.
 
-The [public IPA](https://github.com/dexedrne/7cli/releases/tag/mobile-v0.1.0) is unsigned and requires your own signing. The app uses the 777 browser approval flow. Check the displayed code before approving. Sign-in is stored in the phone’s Keychain, independent of the desktop client.
+The [public IPA](https://github.com/dexedrne/7cli/releases/tag/mobile-v0.1.1) is unsigned and requires your own signing. The app uses the 777 browser approval flow. Check the displayed code before approving. Sign-in is stored in the phone’s Keychain, independent of the desktop client.
 
 ## Fold the phone
 
 | Position | Behavior |
 | --- | --- |
 | Closed | The cover screen shows a single terminal and prompt. Tap the prompt for commands. |
-| Flat | A wider portrait screen adds timestamps and a scrollable command row. Wide landscape shows the speaker list. |
+| Flat | Auto keeps chat full width in both landscape and portrait. Choose Book manually if you want the speaker list beside it. |
 | Flex | Chat stays above the horizontal fold. The lower pane has shortcuts and a touch keyboard with slash and tilde keys. Tap the text field for the system keyboard. |
 | Book | Chat runs on the left. Recent speakers, reactions and the prompt run on the right. |
 
 <img src="screens/book.png" width="80%" alt="Book layout with speakers, reactions and command prompt on the right">
+
+<img src="screens/landscape.png" width="100%" alt="Unfolded landscape terminal with a reply selected">
+
+On the Duo, message times use the space beneath the system status area. Hold a line for its time when the clock or camera is in the way. If there’s too little space for every shortcut, the ellipsis at the end of the command row shows the rest.
 
 **… → Layout** lets you try a split on a flat display. A real fold takes priority. Auto uses SwiftUI’s active division region, including its position and width. Book needs space for two columns. A narrow window falls back to the compact terminal. If the system keyboard covers the lower pane, the prompt moves beside the visible chat. Your draft and reply target stay in memory as the layout changes.
 

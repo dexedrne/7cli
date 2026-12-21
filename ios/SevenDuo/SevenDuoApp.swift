@@ -3,6 +3,7 @@ import SafariServices
 
 @main struct SevenDuoApp: App {
     @Environment(\.scenePhase) private var phase
+    @AppStorage("layout") private var preference = Mode.auto
     @State private var browser: Login?
     @State private var session: Session = {
         #if DEBUG && targetEnvironment(simulator)
@@ -17,12 +18,22 @@ import SafariServices
 
     var body: some Scene {
         WindowGroup {
-            Group {
-                if session.handle != nil {
-                    ChatView(session: session)
-                } else {
-                    LoginScreen(session: session, browser: $browser)
+            GeometryReader { safe in
+                let insets = safe.safeAreaInsets
+                GeometryReader { full in
+                    let edge = (preference == .auto || preference == .terminal || session.handle == nil) ? full.statusEdge : nil
+                    Group {
+                        if session.handle != nil {
+                            ChatView(session: session, edge: edge)
+                        } else {
+                            LoginScreen(session: session, browser: $browser, edge: edge)
+                        }
+                    }
+                    .padding(.leading, edge?.leading == true ? 0 : insets.leading)
+                    .padding(.trailing, edge?.leading == false ? 0 : insets.trailing)
+                    .coordinateSpace(name: "terminal")
                 }
+                .ignoresSafeArea(.container, edges: .horizontal)
             }
             .font(.system(.body, design: .monospaced))
             .foregroundStyle(Ink.white)

@@ -2,6 +2,7 @@ import SwiftUI
 
 struct ChatView: View {
     @Bindable var session: Session
+    let edge: StatusEdge?
     @AppStorage("layout") private var preference = Mode.auto
     @State private var bottom = true
     @State private var focusedMessage: String?
@@ -13,11 +14,13 @@ struct ChatView: View {
             ZStack(alignment: .topLeading) {
                 VStack(spacing: 0) {
                     toolbar(panes.mode, width: panes.first.width)
+                        .padding(edge?.leading == true ? .leading : .trailing, edge?.width ?? 0)
+                        .background(Ink.bar)
                     if !session.query.isEmpty {
                         Button("×  /find \(session.query)") { session.query = "" }
                             .lineLimit(1).padding(10)
                     }
-                    history(wide: panes.first.width >= 545)
+                    history(wide: panes.first.width >= 545, status: panes.mode == .terminal ? edge : nil)
                     if panes.mode == .terminal {
                         if panes.first.width > 535 && panes.first.height > 430 { shortcuts }
                         composer
@@ -25,6 +28,7 @@ struct ChatView: View {
                 }
                 .frame(width: panes.first.width, height: panes.first.height)
                 .clipped()
+                .offset(x: panes.first.minX, y: panes.first.minY)
                 if panes.mode != .terminal {
                     VStack(spacing: 0) {
                         if panes.second.height >= 188 {
@@ -58,6 +62,12 @@ struct ChatView: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(alignment: .bottom) {
+                if panes.mode == .terminal && panes.first.maxY == proxy.size.height {
+                    Ink.bar.frame(height: proxy.safeAreaInsets.bottom)
+                        .offset(y: proxy.safeAreaInsets.bottom)
+                }
+            }
         }
         .sheet(isPresented: $session.showHelp) { commands }
         .sheet(isPresented: $session.showWho) {
@@ -114,7 +124,7 @@ struct ChatView: View {
         }
     }
 
-    private func history(wide: Bool) -> some View {
+    private func history(wide: Bool, status: StatusEdge?) -> some View {
         ScrollViewReader { scroll in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
@@ -126,14 +136,17 @@ struct ChatView: View {
                             .foregroundStyle(Ink.dim).padding()
                     }
                     ForEach(filtered) { message in
-                        row(message, wide: wide)
+                        row(message, wide: wide, status: status)
                     }
                     Color.clear.frame(height: 4).id("end")
                 }.padding(.vertical, 8)
             }
             .defaultScrollAnchor(.bottom)
+            .onScrollGeometryChange(for: CGSize.self) { $0.containerSize } action: { _, _ in
+                if bottom { scroll.scrollTo("end", anchor: .bottom) }
+            }
             .onScrollGeometryChange(for: Bool.self) { geo in
-                geo.visibleRect.maxY >= geo.contentSize.height - 38
+                geo.visibleRect.maxY >= geo.contentSize.height - 12
             } action: { _, close in bottom = close }
             .onChange(of: session.messages.last?.id) { old, _ in
                 if bottom || old == nil { scroll.scrollTo("end", anchor: .bottom) }
@@ -162,10 +175,10 @@ struct ChatView: View {
         return prefix + Text("~\(handle)").foregroundColor(own ? Ink.green : Ink.name(handle))
     }
 
-    private func row(_ message: Message, wide: Bool) -> some View {
+    private func row(_ message: Message, wide: Bool, status: StatusEdge?) -> some View {
         let parent = session.messages.first { $0.id == message.reply }
         return HStack(alignment: .top, spacing: 9) {
-            if wide || message.date != nil {
+            if status == nil && (wide || message.date != nil) {
                 Text(timestamp(message)).font(.system(.caption, design: .monospaced))
                     .foregroundStyle(Ink.dim).padding(.top, 2)
             }
@@ -184,27 +197,42 @@ struct ChatView: View {
                     Link("[file] \(url.host() ?? "") ↗", destination: url).lineLimit(1).foregroundStyle(Ink.cyan)
                 }
                 if !message.reactions.isEmpty {
-                    HStack(spacing: 9) {
-                        ForEach(message.reactions, id: \.emoji) { reaction in
-                            Button("\(reaction.emoji) \(reaction.count)") {
-                                Task { await session.react(reaction.emoji, to: message) }
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 9) {
+                            ForEach(message.reactions, id: \.emoji) { reaction in
+                                Button("\(reaction.emoji) \(reaction.count)") {
+                                    Task { await session.react(reaction.emoji, to: message) }
+                                }
+                                .font(.footnote.monospaced()).padding(.vertical, 5).padding(.horizontal, 6)
+                                .foregroundStyle(session.reacted(reaction.emoji, to: message) ? Ink.green : Ink.white)
+                                .background(Ink.bar)
                             }
-                            .font(.footnote.monospaced()).padding(.vertical, 5).padding(.horizontal, 6)
-                            .foregroundStyle(session.reacted(reaction.emoji, to: message) ? Ink.green : Ink.white)
-                            .background(Ink.bar)
                         }
-                    }
+                    }.fixedSize(horizontal: false, vertical: true)
                 }
             }
             Spacer(minLength: 0)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 13).padding(.vertical, wide ? 9 : 7)
+        .padding(.horizontal, 13)
+        .padding(status?.leading == true ? .leading : .trailing, status?.width ?? 0)
+        .overlay(alignment: status?.leading == true ? .topLeading : .topTrailing) {
+            if let status {
+                Text(timestamp(message)).font(.system(.caption, design: .monospaced))
+                    .foregroundStyle(Ink.dim).lineLimit(1).minimumScaleFactor(0.7)
+                    .frame(width: status.width).padding(.top, 2)
+                    .visualEffect { view, geometry in
+                        view.opacity(geometry.frame(in: .named("terminal")).minY < status.bottom ? 0 : 1)
+                    }
+            }
+        }
+        .padding(.vertical, wide ? 9 : 7)
         .font(.system(.subheadline, design: .monospaced))
         .background(session.reply?.id == message.id ? Ink.bar : Ink.bg)
         .contentShape(Rectangle())
         .onTapGesture { session.reply = message }
         .contextMenu {
+            if status != nil { Text(timestamp(message)) }
             Button("Reply", systemImage: "arrowshape.turn.up.left") { session.reply = message }
             Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = message.text }
             ForEach(Reaction.choices, id: \.self) { emoji in
@@ -237,10 +265,11 @@ struct ChatView: View {
             }
             HStack(spacing: 8) {
                 Button { session.showHelp = true } label: {
-                    Text("~\(String((session.handle ?? "").prefix(10)))>").bold().foregroundStyle(Ink.green).lineLimit(1).truncationMode(.middle)
-                        .fixedSize(horizontal: true, vertical: false).frame(minHeight: 44, alignment: .leading)
+                    Text("~\(session.handle ?? "")>").bold().foregroundStyle(Ink.green)
+                        .lineLimit(1).truncationMode(.middle).frame(minHeight: 44)
                 }.accessibilityLabel("Show slash commands")
                 TextField("message or /help", text: $session.draft)
+                    .frame(minWidth: 74, maxWidth: .infinity)
                     .autocorrectionDisabled().textInputAutocapitalization(.never).focused($typing)
                     .submitLabel(.send).onSubmit { Task { await session.submit() } }
                 Button { Task { await session.submit() } } label: {
@@ -253,14 +282,34 @@ struct ChatView: View {
     }
 
     private var shortcuts: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                ForEach(["/help", "/r", "/react", "/who", "/find", "/roll", "/flip", "/older"], id: \.self) { cmd in
-                    Button(cmd) { choose(cmd) }.foregroundStyle(Ink.cyan).padding(.horizontal, 11).frame(height: 39)
-                        .background(Ink.bar)
-                }
-            }.padding(.horizontal, 9).padding(.vertical, 6)
-        }.fixedSize(horizontal: false, vertical: true).font(.system(.subheadline, design: .monospaced))
+        let keys = ["/help", "/r", "/react", "/who", "/find", "/roll", "/flip", "/older"]
+        return ViewThatFits(in: .horizontal) {
+            shortcutRow(keys, count: 8)
+            shortcutRow(keys, count: 4)
+            shortcutRow(keys, count: 2)
+            shortcutRow(keys, count: 0)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 9).padding(.vertical, 6)
+        .font(.system(.subheadline, design: .monospaced))
+    }
+
+    private func shortcutRow(_ keys: [String], count: Int) -> some View {
+        HStack(spacing: 8) {
+            ForEach(keys.prefix(count), id: \.self) { cmd in
+                Button(cmd) { choose(cmd) }.foregroundStyle(Ink.cyan)
+                    .padding(.horizontal, 11).frame(minHeight: 40).background(Ink.bar)
+            }
+            if count < keys.count {
+                Menu {
+                    ForEach(keys.dropFirst(count), id: \.self) { cmd in
+                        Button(cmd) { choose(cmd) }
+                    }
+                } label: {
+                    Image(systemName: "ellipsis").frame(width: 44, height: 40).background(Ink.bar)
+                }.accessibilityLabel("More shortcuts")
+            }
+        }.fixedSize(horizontal: true, vertical: false)
     }
 
     private func choose(_ command: String) {
