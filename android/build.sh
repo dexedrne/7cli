@@ -11,9 +11,19 @@ trap 'rm -rf "$stage"' EXIT
 mkdir -p build "$stage"/{classes,assets,res/drawable-nodpi}
 cp ../LICENSE "$stage/assets/LICENSE"
 cp ../ios/SevenDuo/Assets.xcassets/AppIcon.appiconset/Icon.png "$stage/res/drawable-nodpi/icon.png"
+manifest=AndroidManifest.xml
+sources=(Terminal.java Chat.java)
+output=build/7CLI-Android.apk
+if [[ "${1:-}" == --test ]]; then
+    manifest="$stage/AndroidManifest.xml"
+    sed -e '/android.permission.INTERNET/d' -e 's/package="quest.dexedrne.sevenduo"/package="quest.dexedrne.sevenduo.test"/' \
+        -e 's/android:name=".Terminal"/android:name="quest.dexedrne.sevenduo.Offline"/' AndroidManifest.xml > "$manifest"
+    sources+=(tests/Offline.java)
+    output=build/7CLI-Test.apk
+fi
 aapt2 compile --dir "$stage/res" -o "$stage/res.zip"
-aapt2 link -I "$platform" -A "$stage/assets" --manifest AndroidManifest.xml -o "$stage/app.apk" "$stage/res.zip"
-javac --release 17 -classpath "$platform" -d "$stage/classes" Terminal.java
+aapt2 link -I "$platform" -A "$stage/assets" --manifest "$manifest" -o "$stage/app.apk" "$stage/res.zip"
+javac -encoding UTF-8 --release 17 -classpath "$platform" -d "$stage/classes" "${sources[@]}"
 jar cf "$stage/app.jar" -C "$stage/classes" .
 d8 --lib "$platform" --min-api 28 --output "$stage" "$stage/app.jar"
 zip -jq "$stage/app.apk" "$stage/classes.dex"
@@ -25,6 +35,6 @@ if [ ! -f "$keystore" ]; then
     keytool -genkeypair -keystore "$keystore" -storepass android -keypass android -alias debugkey \
         -keyalg RSA -keysize 3072 -validity 3650 -dname 'CN=7CLI Mobile Development'
 fi
-apksigner sign --ks "$keystore" --ks-pass pass:android --out build/7CLI-Android.apk "$stage/aligned.apk"
-apksigner verify build/7CLI-Android.apk
-echo "Built android/build/7CLI-Android.apk"
+apksigner sign --ks "$keystore" --ks-pass pass:android --out "$output" "$stage/aligned.apk"
+apksigner verify "$output"
+echo "Built android/$output"

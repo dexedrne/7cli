@@ -22,8 +22,9 @@ import javax.crypto.*;
 import javax.crypto.spec.GCMParameterSpec;
 import javax.net.ssl.HttpsURLConnection;
 import org.json.*;
+import static quest.dexedrne.sevenduo.Chat.*;
 
-public final class Terminal extends Activity {
+public class Terminal extends Activity {
     static final String HUB = "https://sevensevenseven.net";
     static final String CHAT = "https://www.remilia.net/api/v1/global-chat/messages";
     static final int BG = 0xff141620, BAR = 0xff1f2231, GREEN = 0xff64df83,
@@ -33,7 +34,11 @@ public final class Terminal extends Activity {
     final Runnable tick = this::update;
     LinearLayout root, lines;
     ScrollView history;
-    TextView status, target;
+    TextView status, target, search, approval, cancel;
+    Bundle draft;
+    String stored, rendered;
+    boolean refreshing, follow = true;
+    Runnable afterPoll;
     EditText input;
     String handle, token, access;
     long until, deadline;
@@ -59,17 +64,43 @@ public final class Terminal extends Activity {
         }
         home();
         try {
-            String stored = getPreferences(0).getString("saved", null);
+            draft = saved == null ? null : saved.getBundle("composer");
+            stored = getPreferences(0).getString("saved", null);
             if (stored != null) {
                 byte[] bytes = Base64.decode(stored, Base64.NO_WRAP);
                 Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
                 c.init(Cipher.DECRYPT_MODE, key(), new GCMParameterSpec(128, bytes, 0, 12));
                 JSONObject account = new JSONObject(new String(c.doFinal(bytes, 12, bytes.length-12), StandardCharsets.UTF_8));
-                token = account.getString("token");
-                handle = account.getString("handle");
-                chat();
-            }
-        } catch (Exception e) { status.setText("Couldn’t open saved session. Sign in again."); }
+                if (account.has("ticket")) {
+                    login = account.getJSONObject("ticket");
+                    deadline = account.getLong("deadline");
+                    showCode();
+                } else {
+                    token = required(account, "token");
+                    handle = required(account, "handle");
+                    chat();
+                }
+            } else if (draft != null && draft.getBoolean("preview")) preview();
+        } catch (Exception e) { notice("Couldn’t open saved session. Sign in again."); }
+    }
+
+    Bundle captureDraft() {
+        Bundle state = new Bundle();
+        state.putString("owner", handle);
+        state.putBoolean("preview", preview);
+        state.putString("draft", input.getText().toString());
+        state.putString("find", find);
+        if (reply != null) {
+            state.putString("id", text(reply, "id", ""));
+            state.putString("author", author(reply));
+        }
+        return state;
+    }
+
+    @Override protected void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out);
+        if (input != null && handle != null) out.putBundle("composer", captureDraft());
+        else if (draft != null) out.putBundle("composer", draft);
     }
 
     SecretKey key() throws Exception {
@@ -84,15 +115,28 @@ public final class Terminal extends Activity {
 
     void save(String next, String name) throws Exception {
         if (next.isEmpty() || name.isEmpty()) throw new IOException();
+        persist(new JSONObject().put("token", next).put("handle", name));
+        token = next;
+        handle = name;
+    }
+
+    void persist(JSONObject account) throws Exception {
         Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
         c.init(Cipher.ENCRYPT_MODE, key());
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         bytes.write(c.getIV());
-        bytes.write(c.doFinal(new JSONObject().put("token", next).put("handle", name).toString().getBytes(StandardCharsets.UTF_8)));
+        bytes.write(c.doFinal(account.toString().getBytes(StandardCharsets.UTF_8)));
         String encoded = Base64.encodeToString(bytes.toByteArray(), Base64.NO_WRAP);
-        if (!getPreferences(0).edit().putString("saved", encoded).commit()) throw new IOException();
-        token = next;
-        handle = name;
+        if (!replaceStored(encoded)) throw new IOException();
+    }
+
+    boolean replaceStored(String next) {
+        synchronized (Terminal.class) {
+            if (Thread.currentThread().isInterrupted() || !Objects.equals(stored, getPreferences(0).getString("saved", null))) return false;
+            if (!getPreferences(0).edit().putString("saved", next).commit()) return false;
+            stored = next;
+            return true;
+        }
     }
 
     @Override protected void onResume() { super.onResume(); active = true; schedule(0); }
@@ -147,21 +191,46 @@ public final class Terminal extends Activity {
         start.setBackgroundColor(GREEN);
         start.setTextColor(BG);
         content.addView(start);
-        content.addView(action("[ Try offline preview ]", () -> {
-            if (busy) return;
-            login = null;
-            preview = true;
-            handle = "guest";
-            String[] users = {"ribbon", "canal", "iris", "canal", "guest", "ribbon"};
-            String[] sample = {"gm everybody","anyone playing saloon?","i have 3 chips left","plenty","on the train rn","deal me in"};
-            for (int i=0; i<users.length; i++) {
-                try { messages.add(new JSONObject().put("id", i+1).put("text", sample[i])
-                    .put("author",new JSONObject().put("handle", users[i]))); }
-                catch (JSONException impossible) { throw new AssertionError(impossible); }
-            }
-            chat();
-        }));
+        approval = action("", this::openBrowser);
+        approval.setVisibility(View.GONE);
+        content.addView(approval);
+        cancel = action("Cancel approval", () -> { if (!busy) reset(false); });
+        cancel.setVisibility(View.GONE);
+        content.addView(cancel);
+        content.addView(action("[ Try offline preview ]", this::preview));
         content.addView(label("\nOriginal 7CLI by Sneed (~777)\nUnofficial mobile port · MIT", DIM));
+    }
+
+    void showCode() {
+        approval.setText("Approve " + text(login, "code", "") + " ↗");
+        approval.setVisibility(View.VISIBLE);
+        cancel.setVisibility(View.VISIBLE);
+        schedule(2000);
+    }
+
+    void openBrowser() {
+        if (login == null) return;
+        open(Uri.parse(HUB + "/cli/auth?code=" + Uri.encode(text(login, "code", ""))));
+    }
+
+    void open(Uri uri) {
+        try { startActivity(new Intent(Intent.ACTION_VIEW, uri)); }
+        catch (Exception e) { notice("No browser available. Tap the link to retry."); }
+    }
+
+    void preview() {
+        if (busy) return;
+        if (login != null) { notice("Cancel the pending approval first."); return; }
+        preview = true;
+        handle = "guest";
+        String[] users = {"ribbon", "canal", "iris", "canal", "guest", "ribbon"};
+        String[] sample = {"gm everybody","anyone playing saloon?","i have 3 chips left","plenty","on the train rn","deal me in"};
+        for (int i=0; i<users.length; i++) {
+            try { messages.add(new JSONObject().put("id", i+1).put("text", sample[i])
+                .put("author",new JSONObject().put("handle", users[i]))); }
+            catch (JSONException impossible) { throw new AssertionError(impossible); }
+        }
+        chat();
     }
 
     void chat() {
@@ -169,19 +238,35 @@ public final class Terminal extends Activity {
         TextView top = action("7CLI /global  " + (preview ? "[preview]" : "[mobile]") + "   /help", this::help);
         top.setTextColor(WHITE);
         root.addView(top);
+        follow = true;
         history = new ScrollView(this);
+        history.setOnScrollChangeListener((v,x,y,oldX,oldY) -> follow = !v.canScrollVertically(1));
+        history.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob) -> {
+            if (follow && b-t != ob-ot) scrollDown();
+        });
         lines = new LinearLayout(this);
         lines.setOrientation(LinearLayout.VERTICAL);
+        lines.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob) -> {
+            if (follow && b-t != ob-ot) scrollDown();
+        });
         history.addView(lines);
         root.addView(history, new LinearLayout.LayoutParams(-1, 0, 1));
         status = label("", PINK);
+        status.setVisibility(View.GONE);
+        status.setOnClickListener(v -> notice(""));
         root.addView(status);
+        search = action("", () -> { find = ""; render(); });
+        root.addView(search);
         target = action("", () -> { reply = null; target.setVisibility(View.GONE); });
         target.setVisibility(View.GONE);
         root.addView(target);
         LinearLayout row = new LinearLayout(this);
         row.setBackgroundColor(BAR);
-        row.addView(action("~" + handle + ">", this::help));
+        TextView prompt = action("~" + handle + ">", this::help);
+        prompt.setSingleLine(true);
+        prompt.setMaxEms(8);
+        prompt.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+        row.addView(prompt);
         input = new EditText(this);
         input.setSingleLine(true);
         input.setImeOptions(EditorInfo.IME_ACTION_SEND | EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
@@ -202,49 +287,87 @@ public final class Terminal extends Activity {
         send.setBackgroundColor(GREEN);
         row.addView(send);
         root.addView(row);
+        if (draft != null && handle.equals(draft.getString("owner")) && preview == draft.getBoolean("preview")) {
+            input.setText(draft.getString("draft", ""));
+            input.setSelection(input.length());
+            find = draft.getString("find", "");
+            if (draft.containsKey("id")) {
+                try { select(new JSONObject().put("id",draft.getString("id"))
+                    .put("author",new JSONObject().put("handle",draft.getString("author")))); }
+                catch (JSONException impossible) { throw new AssertionError(impossible); }
+            }
+        }
+        draft = null;
         render();
     }
 
-    String author(JSONObject m) {
-        JSONObject a = m.optJSONObject("author");
-        return a == null ? "unknown" : a.optString("handle", a.optString("username", "unknown"));
+    void select(JSONObject message) {
+        reply = message;
+        target.setText("↩ ~" + author(message) + "   ×");
+        target.setVisibility(View.VISIBLE);
+    }
+
+    void scrollDown() {
+        ScrollView view = history;
+        view.post(() -> { if (follow) view.scrollTo(0, lines.getHeight()); });
     }
 
     void render() {
-        boolean bottom = !history.canScrollVertically(1);
         lines.removeAllViews();
+        search.setVisibility(find.isEmpty() ? View.GONE : View.VISIBLE);
+        search.setText("/find " + find + "  ×");
+        Map<String,String> authors = new HashMap<>();
+        for (JSONObject m: messages) authors.put(text(m,"id",""),author(m));
         for (JSONObject m: messages) {
             String name = author(m);
             String prefix = "~" + name + ": ";
-            String body = m.optString("text", "");
+            String body = text(m, "text", "");
             if (body.isEmpty()) body = "[attachment]";
+            String parent = text(m,"reply_to_id","");
+            if (!parent.isEmpty()) body += "\n↩ " + (authors.containsKey(parent) ? "~"+authors.get(parent) : "#"+parent);
             if (!(prefix+body).toLowerCase(Locale.ROOT).contains(find)) continue;
             SpannableString line = new SpannableString(prefix + body);
             int tint = name.equals(handle) ? GREEN : new int[]{PINK,CYAN,0xffffc960,0xffd999ff}[name.hashCode() & 3];
             line.setSpan(new ForegroundColorSpan(tint), 0, prefix.length(), 0);
             TextView v = label("", WHITE);
             v.setText(line);
-            v.setOnClickListener(x -> {
-                reply = m;
-                target.setText("↩ ~" + name + "   ×");
-                target.setVisibility(View.VISIBLE);
-            });
+            v.setOnClickListener(x -> select(m));
             lines.addView(v);
+            JSONArray files = m.optJSONArray("media");
+            for (int i=0; files != null && i<files.length(); i++) {
+                URI link = media(files.optJSONObject(i));
+                if (link != null) lines.addView(action("[file] " + link.getHost() + " ↗", () -> open(Uri.parse(link.toASCIIString()))));
+            }
         }
-        if (bottom) history.post(() -> history.fullScroll(View.FOCUS_DOWN));
-        status.setText(find.isEmpty() ? "" : "/find " + find + " · /find to clear");
+        if (!find.isEmpty() && lines.getChildCount() == 0) lines.addView(label("No matches", DIM));
+        if (follow) scrollDown();
+    }
+
+    void notice(String message) {
+        status.setVisibility(message.isEmpty() ? View.GONE : View.VISIBLE);
+        status.setText(message);
     }
 
     void help() {
         new AlertDialog.Builder(this).setTitle("7CLI · Sneed (~777)")
-            .setMessage("Tap a line to reply.\n/find words · filter chat\n/find · clear filter\n/who · recent speakers\n/logout · leave this session")
+            .setMessage("Tap a line or type /r [~user] message to reply.\n//text · send a literal slash\n/find words · filter chat\n/find · clear filter\n/who · recent speakers\n/logout · leave this session")
             .setPositiveButton("Close", null).setNegativeButton(preview ? "Exit preview" : "Sign out", (d,i) -> leave()).show();
     }
 
     void leave() {
-        if (busy) { status.setText("Wait for the current request to finish."); return; }
-        if (!preview && !getPreferences(0).edit().clear().commit()) { status.setText("Couldn’t remove saved session."); return; }
-        String old = token;
+        if (refreshing) { afterPoll = this::leave; notice("Signing out…"); return; }
+        if (busy) { notice("Wait for the current request to finish."); return; }
+        reset(true);
+    }
+
+    void reset(boolean revoke) {
+        afterPoll = null;
+        if (!preview && !replaceStored(null)) { notice("Saved sign-in changed. Reopen 7CLI."); return; }
+        String old = revoke ? token : null;
+        if (revoke) draft = null;
+        else if (input != null && handle != null) draft = captureDraft();
+        input = null;
+        rendered = null;
         preview = false;
         login = reply = null;
         token = handle = access = null;
@@ -254,7 +377,7 @@ public final class Terminal extends Activity {
         schedule(0);
         if (old != null) worker.execute(() -> {
             try { call(HUB+"/cli/logout", new JSONObject(), old); }
-            catch (Exception e) { main.post(() -> { if (token == null) status.setText("Signed out locally. Revocation unconfirmed."); }); }
+            catch (Exception e) { main.post(() -> { if (!isDestroyed() && !busy && login == null && handle == null) notice("Signed out locally. Revocation unconfirmed."); }); }
         });
     }
 
@@ -262,8 +385,21 @@ public final class Terminal extends Activity {
         String original = input.getText().toString();
         String text = original.trim();
         if (text.isEmpty()) return;
-        if (busy) { status.setText("Still connecting. Try again in a moment."); return; }
-        if (text.startsWith("/")) {
+        JSONObject selected = reply;
+        if (text.startsWith("//")) text = text.substring(1);
+        else if (text.matches("(?is)/r(?:eply)?(?:\\s.*)?")) {
+            String rest = text.replaceFirst("(?i)^/r(?:eply)?\\s*", "");
+            String name = null;
+            if (rest.startsWith("~") || rest.startsWith("@")) {
+                String[] parts = rest.substring(1).split("\\s+", 2);
+                name = parts[0];
+                rest = parts.length == 2 ? parts[1] : "";
+            }
+            if (name != null || selected == null) selected = latest(messages, name, handle);
+            if (selected == null) { notice("No matching message loaded."); return; }
+            if (rest.isEmpty()) { select(selected); input.setText(""); return; }
+            text = rest;
+        } else if (text.startsWith("/")) {
             if (text.equals("/logout")) {
                 new AlertDialog.Builder(this).setMessage(preview ? "Exit preview?" : "Sign out on this phone?")
                     .setPositiveButton("Yes", (d,i) -> leave()).setNegativeButton("Cancel", null).show();
@@ -271,6 +407,7 @@ public final class Terminal extends Activity {
             }
             if (text.equals("/help")) help();
             else if (text.equals("/find") || text.startsWith("/find ")) {
+                follow = true;
                 find = text.substring(5).trim().toLowerCase(Locale.ROOT);
                 render();
             } else if (text.equals("/who")) {
@@ -278,39 +415,54 @@ public final class Terminal extends Activity {
                 for (JSONObject m: messages) speakers.add("~"+author(m));
                 new AlertDialog.Builder(this).setTitle("Recent speakers").setMessage(String.join("\n", speakers))
                     .setPositiveButton("Close",null).show();
-            } else { status.setText("Unknown command. Try /help."); return; }
+            } else { notice("Unknown command. Try /help."); return; }
             input.setText("");
             return;
         }
-        if (preview) { status.setText("Preview only. No message sent."); return; }
-        JSONObject selected = reply;
+        if (preview) { notice("Preview only. No message sent."); return; }
+        if (afterPoll != null || (busy && !refreshing)) { notice("Request already pending."); return; }
+        String body = text;
+        JSONObject recipient = selected, previous = reply;
+        if (refreshing) {
+            afterPoll = () -> send(original, body, recipient, previous);
+            notice("Sending after refresh…");
+        } else send(original, body, recipient, previous);
+    }
+
+    void send(String original, String text, JSONObject selected, JSONObject previous) {
+        notice("Sending…");
         run(() -> {
             JSONObject payload = new JSONObject().put("text",text);
             if (selected != null) payload.put("reply_to_id", selected.getString("id"));
             request(payload);
             return () -> {
-                if (original.equals(input.getText().toString())) input.setText("");
-                if (reply == selected) { reply = null; target.setVisibility(View.GONE); }
-                find = "";
+                if (input.getText().toString().startsWith(original)) input.getText().delete(0, original.length());
+                if (reply == previous) { reply = null; target.setVisibility(View.GONE); }
+                notice("");
+                follow = true;
+                if (!find.isEmpty()) { find = ""; render(); }
+                scrollDown();
                 schedule(0);
             };
         });
     }
 
     void start() {
+        if (login != null) { openBrowser(); return; }
         if (busy) return;
-        login = null;
-        status.setText("Starting sign-in…");
+        notice("Starting sign-in…");
         run(() -> {
             JSONObject ticket = call(HUB+"/cli/start", new JSONObject(), null);
-            String code = ticket.getString("code");
-            if (ticket.getString("secret").isEmpty() || code.isEmpty()) throw new IOException();
+            required(ticket,"code");
+            required(ticket,"secret");
+            long limit = System.currentTimeMillis() + Math.min(600,ticket.optInt("expiresIn",300))*1000L;
+            persist(new JSONObject().put("ticket",ticket).put("deadline",limit));
             return () -> {
                 login = ticket;
-                deadline = System.currentTimeMillis() + Math.min(600,ticket.optInt("expiresIn",300))*1000L;
-                status.setText("Approve " + code + " and return here.");
-                try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(HUB + "/cli/auth?code=" + Uri.encode(code)))); }
-                catch (Exception e) { status.setText("Open 777 in a browser to approve " + code); }
+                deadline = limit;
+                notice("Approve the code and return here.");
+                showCode();
+                if (active) openBrowser();
             };
         });
     }
@@ -318,31 +470,38 @@ public final class Terminal extends Activity {
     void update() {
         if (!active || preview || busy) return;
         if (login != null) {
-            if (System.currentTimeMillis() >= deadline) { login = null; status.setText("Code expired. Sign in again."); return; }
+            if (System.currentTimeMillis() >= deadline) { reset(false); notice("Code expired. Sign in again."); return; }
             JSONObject ticket = login;
             run(() -> {
                 JSONObject result = call(HUB + "/cli/poll", new JSONObject().put("code",ticket.getString("code"))
                     .put("secret",ticket.getString("secret")), null);
                 if ("expired".equals(result.optString("status"))) throw new Expired();
                 if (!"ok".equals(result.optString("status"))) return () -> {};
-                save(result.getString("cliToken"), result.getString("handle"));
+                save(required(result,"cliToken"), required(result,"handle"));
                 return () -> { login = null; chat(); schedule(0); };
             });
         } else if (token != null) {
+            refreshing = true;
             run(() -> {
-                JSONObject result = request(null);
-                JSONObject page = result.optJSONObject("data");
-                JSONArray arr = (page == null ? result : page).getJSONArray("messages");
-                ArrayList<JSONObject> sorted = new ArrayList<>();
-                for (int i=0; i<arr.length(); i++) {
-                    JSONObject m = arr.getJSONObject(i);
-                    if (m.has("id")) sorted.add(m);
-                }
-                sorted.sort(Comparator.comparingInt((JSONObject m) -> m.optString("id").length())
-                    .thenComparing(m -> m.optString("id")));
-                return () -> { messages = sorted; render(); };
+                List<JSONObject> sorted = page(request(null));
+                String snapshot = sorted.toString();
+                return () -> {
+                    if (!snapshot.equals(rendered)) {
+                        rendered = snapshot;
+                        messages = sorted;
+                        render();
+                    }
+                };
             });
         }
+    }
+
+    void finishRequest() {
+        refreshing = false;
+        busy = false;
+        Runnable queued = afterPoll;
+        afterPoll = null;
+        if (queued != null) queued.run();
     }
 
     interface Job { Runnable work() throws Exception; }
@@ -354,29 +513,36 @@ public final class Terminal extends Activity {
                 Runnable done = job.work();
                 main.post(() -> {
                     if (isDestroyed()) return;
-                    busy = false;
                     schedule(login != null ? 2000 : 4000);
                     done.run();
+                    finishRequest();
                 });
             } catch (Exception e) {
                 main.post(() -> {
                     if (isDestroyed()) return;
-                    busy = false;
-                    if (e instanceof Expired) { leave(); status.setText("Session expired. Sign in again."); }
-                    else { status.setText("Request failed. Check connection or sign in again."); schedule(30000); }
+                    if (e instanceof Expired) {
+                        reset(false);
+                        notice("Session expired. Sign in again.");
+                    } else {
+                        notice(e instanceof Problem ? e.getMessage() : "Connection failed. Try again.");
+                        schedule(login != null ? 5000 : 30000);
+                    }
+                    finishRequest();
                 });
             }
         });
     }
 
     static class Expired extends IOException {}
+    static class Problem extends IOException { Problem(String message) { super(message); } }
     JSONObject request(JSONObject body) throws Exception {
         for (int attempt = 0; attempt < 2; attempt++) {
             if (access == null || until < System.currentTimeMillis()+60000) {
                 JSONObject grant = call(HUB+"/cli/token",new JSONObject().put("silent",true),token);
-                String fresh = grant.optString("cliToken", token);
-                if (!fresh.equals(token)) save(fresh, handle);
-                access = grant.getString("token");
+                String fresh = text(grant, "cliToken", "");
+                String bearer = required(grant,"token");
+                if (!fresh.trim().isEmpty() && !fresh.equals(token)) save(required(grant,"cliToken"), handle);
+                access = bearer;
                 until = grant.optLong("until",System.currentTimeMillis()+240000);
             }
             try { return call(CHAT+(body == null ? "?limit=50" : ""), body, access); }
@@ -404,6 +570,9 @@ public final class Terminal extends Activity {
             }
             int code = c.getResponseCode();
             if (code == 401 || (code == 404 && address.endsWith("/cli/poll"))) throw new Expired();
+            if (code == 403) throw new Problem("Access denied. Check your connection or permissions.");
+            if (code == 429) throw new Problem("Too many requests. Wait a moment.");
+            if (code >= 500) throw new Problem("Server unavailable. Try again shortly.");
             if (code < 200 || code >= 300) throw new IOException();
             try (InputStream in = c.getInputStream(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
                 byte[] buf = new byte[8192];
