@@ -21,7 +21,9 @@ import SafariServices
             GeometryReader { safe in
                 let insets = safe.safeAreaInsets
                 GeometryReader { full in
-                    let edge = (preference == .auto || preference == .terminal || session.handle == nil) ? full.statusEdge : nil
+                    // A saved split can collapse to Terminal on the cover or above the keyboard.
+                    let mode = Panels(safe.size, division: nil, preference: preference).mode
+                    let edge = (mode == .terminal || session.handle == nil) ? full.statusEdge : nil
                     Group {
                         if session.handle != nil {
                             ChatView(session: session, edge: edge)
