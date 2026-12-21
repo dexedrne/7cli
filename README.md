@@ -49,9 +49,13 @@ While 7cli is open, your name carries the **7CLI** tag and counts toward live us
 
 ## Commands
 
+Each line has a local message number. Use it to target a specific line, for example `/r #12 good game` or `/react #12 5`. Unknown slash commands stay local. Type `//help` to send the text `/help`.
+
+The initial history loads without replaying alerts or writing old lines to the chat log. After a break the client fetches up to three extra pages. Use `/older` to keep reading back.
+
 | Command | What it does |
 | --- | --- |
-| `/r [~user] <text>` | Reply to the latest message or `~user`'s latest (`/reply` works too) |
+| `/r [~user] <text>` | Reply to the latest visible message from someone else or `~user`'s latest (`/reply` works too) |
 | `/j [~user]` | Show the original message of the latest reply (`/jump` works too) |
 | `/react [~user] <1-5\|emoji>` | Toggle a reaction (`1=😹 2=🤍 3=👍 4=😮 5=🔥`) |
 | `/view [~user]` | Preview latest image inline in the terminal (`/img` works too) |
@@ -59,7 +63,7 @@ While 7cli is open, your name carries the **7CLI** tag and counts toward live us
 | `/images [on\|off]` | Toggle auto-previewing incoming images |
 | `/older` | Load older messages |
 | `/who` | Show live game tags for recent chatters |
-| `/find <text>` | Search loaded messages |
+| `/find <text>` | Search loaded chat with filters applied |
 | `/u <handle>` | Show profile links and live tags |
 | `/poke <handle>` | Poke someone on remilia.net |
 | `/friend <handle>` / `/accept <handle>` | Send or accept a friend request |

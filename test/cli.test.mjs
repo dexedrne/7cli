@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { mkdtempSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -7,7 +9,7 @@ import { describe, it } from 'node:test';
 import { HubClient } from '../lib/hub.mjs';
 import { RChat } from '../lib/rchat.mjs';
 import { clearSession, loadSession, saveSession } from '../lib/session.mjs';
-import { allowedMediaUrl, firstUrlIn, mediaOf } from '../lib/media.mjs';
+import { browserCommand, renderImage, shortMediaLabel, allowedMediaUrl, firstUrlIn, mediaOf } from '../lib/media.mjs';
 import { avoidedStats, evaluate, exportFilters, importFilters, loadPrefs, noteAvoided, savePrefs } from '../lib/filter.mjs';
 import { appendLog, checkUpdate, cmpSemver } from '../lib/extras.mjs';
 
@@ -114,6 +116,122 @@ describe('7cli', () => {
       await hubServer.close();
       await chatServer.close();
     }
+  });
+
+  it('keeps slash mistakes local, supports literal slashes and recovers from failed auth', async () => {
+    let attempts = 0;
+    const posts = [];
+    const chat = RChat.create({
+      token: async () => { if (++attempts === 1) throw new Error('offline'); return 'ok'; },
+      fetch: async (_, options) => {
+        assert.ok(options.signal instanceof AbortSignal);
+        posts.push(JSON.parse(options.body));
+        return Response.json({});
+      },
+    });
+    for (const line of ['/mut bob', '/mute', '/Logout', '/react', '/r', '/nonsense']) {
+      assert.match((await chat.send(line)).error, /command/);
+    }
+    assert.equal(attempts, 0);
+    assert.equal((await chat.send('test')).status, 0);
+    chat.stop();
+    assert.ok((await chat.send('//literal')).ok);
+    assert.deepEqual(posts, [{ text: '/literal' }]);
+  });
+
+  it('fills gaps in order and keeps explicitly loaded history through the next poll', async () => {
+    const pages = [[2, 1], [6, 5], [4, 3], [2, 1], [0], [6, 5]];
+    const cursors = [];
+    const chat = RChat.create({
+      keep: 6, token: async () => 'token', poll: 60_000,
+      fetch: async url => {
+        cursors.push(new URL(url).searchParams.get('before'));
+        const ids = pages.shift();
+        return Response.json({ messages: [null, ...ids.map(id => ({ id }))], has_more: ids.at(-1) > 0, next_cursor: ids.at(-1) });
+      },
+    });
+    const seen = [];
+    chat.on('add', messages => seen.push(...messages.map(m => m.id)));
+    try {
+      chat.start();
+      await new Promise(resolve => chat.on('add', resolve));
+      await new Promise(resolve => setImmediate(resolve));
+      chat.wake();
+      assert.equal(await chat.older(), 1);
+      assert.deepEqual(seen, ['1', '2', '3', '4', '5', '6', '0']);
+      chat.wake();
+      await chat.older();
+      assert.deepEqual(cursors, [null, null, '5', '3', '1', null]);
+      assert.equal(chat.get(0).id, '0');
+    } finally { chat.stop(); }
+  });
+
+  it('runs the terminal offline without posting typos, exposing mutes or signing in on 503', async () => {
+    const dir = mkdtempSync(join(tmpdir(), '7cli-run-'));
+    const session = join(dir, 'session.json'), prefs = join(dir, 'prefs.json');
+    saveSession({ cliToken: 'saved', handle: 'alice' }, session);
+    savePrefs({ ...loadPrefs(prefs), lastUpdateCheck: Date.now(), muted: { hidden: { mode: 'hide' } } }, prefs);
+    const posts = [];
+    let offline = true, signins = 0;
+    const server = await listen(async (req, res) => {
+      if (req.url === '/cli/start') { signins++; return res.end('{}'); }
+      if (req.url === '/cli/token') {
+        res.statusCode = offline ? 503 : 200;
+        return res.end('{"token":"access"}');
+      }
+      if (req.url === '/api/where') return res.end('{"where":{}}');
+      if (req.method === 'POST') { posts.push(await readJson(req)); return res.end('{}'); }
+      res.end(JSON.stringify({ messages: [
+        { id: 1, text: 'hello ' + 'x'.repeat(75), author: { handle: 'bob' } },
+        { id: 2, text: 'secret', author: { handle: 'hidden' } },
+      ] }));
+    });
+    const run = () => spawn(process.execPath, ['bin/7cli.mjs', '--no-presence'], {
+      env: { HOME: dir, SEVENCLI_SESSION: session, SEVENCLI_PREFS: prefs, HUB_URL: server.url, REMILIA_API: server.url },
+      timeout: 5000,
+    });
+    try {
+      const outage = run();
+      assert.equal((await once(outage, 'close'))[0], 1);
+      assert.equal(signins, 0);
+      assert.equal(loadSession(session).cliToken, 'saved');
+      offline = false;
+      const child = run();
+      let output = '', sent = false;
+      child.stdout.on('data', chunk => {
+        output += chunk;
+        if (!sent && output.includes('hello')) {
+          sent = true;
+          child.stdin.write('/find secret\n/mut bob\n/r ~bob\n/r hello back\n');
+        }
+      });
+      const closed = once(child, 'close');
+      for (let i = 0; !posts.length && i < 100; i++) await new Promise(r => setTimeout(r, 20));
+      child.stdin.end('/quit\n');
+      assert.equal((await closed)[0], 0);
+      assert.deepEqual(posts, [{ text: 'hello back', reply_to_id: '1' }]);
+      assert.match(output, /#1 .*~bob: hello/);
+      assert.doesNotMatch(output, /~hidden/);
+      assert.match(output, /Unknown or incomplete/);
+      assert.ok(output.split('\n').filter(line => line.includes('xxx')).every(line => line.length <= 80));
+    } finally {
+      await server.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('passes web links as one argument and strips control codes from labels', () => {
+    const link = 'https://example.org/?one=1&two=2';
+    assert.deepEqual(browserCommand(link, 'win32'), ['rundll32.exe', ['url.dll,FileProtocolHandler', link]]);
+    assert.throws(() => browserCommand('file:///tmp/example'));
+    assert.equal(shortMediaLabel('https://example.org/a%0Db%1B'), 'example.org/ab');
+  });
+
+  it('keeps a failed preview from ending chat', async () => {
+    const result = await renderImage('https://cdn.remilia.net/example.png', {
+      fetch: async () => { throw new Error('unavailable'); },
+    });
+    assert.deepEqual(result, { ok: false, error: 'image could not be loaded' });
   });
 
   it('extracts media URLs and enforces allowed hosts for inline image previews', () => {
