@@ -77,9 +77,10 @@ The initial history loads without replaying alerts or writing old lines to the c
 | `/peek <n>` | Show original unfiltered message `#n` |
 | `/muted` | List muted users, keywords, and coal avoided stats |
 | `/filter mode <mode>` | Set default filtering mode |
-| `/filter files [on\|off]` | Hide attachments for muted users (`/mute-files <user>` for permanent) |
+| `/filter files [on\|off]` | Hide attachments for muted users |
+| `/mute-files <user> [on\|off]` | Hide only that person’s attachments, even when filters are paused |
 | `/pause` | Pause or resume filtering |
-| `/export [file]` / `/import <file>` | Backup or import filter lists (supports remiNET mute exports) |
+| `/export [--force] [file]` / `/import <file>` | Back up or merge filters. Use `--force` to replace an existing backup. |
 | `/alert add\|del\|list` | Highlight and ping on alert words (`/bell`, `/notify`) |
 | `/log [on\|off\|path]` | Append chat lines to a local log file |
 | `/presence [on\|off]` | Toggle live 7CLI tag and presence reporting |
@@ -89,7 +90,11 @@ The initial history loads without replaying alerts or writing old lines to the c
 | `/logout` | Revoke the CLI session and delete the local file |
 | `/quit` | Leave chat and clear the 7CLI tag |
 
+Filter backups include mute modes, attachment settings, keywords and alerts. Importing merges the lists and restores the backup’s filter mode and attachment setting. You can also import a JSON list of handles or an object containing a `users` or `handles` list. A failed import leaves your settings intact.
+
 ## Flags and environment
+
+`--notify` and `--log` apply to the current session. Use the matching slash commands to save a preference.
 
 - `7cli --images` (or `SEVENCLI_IMAGES=1`) auto-previews incoming images inline (native pixels in Kitty/Ghostty/WezTerm, color ANSI via `chafa` or ImageMagick in other terminals).
 - `7cli --notify` turns on OS desktop notifications (`notify-send` / macOS `osascript`).

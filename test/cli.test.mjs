@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
-import { mkdtempSync, rmSync, statSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
@@ -186,7 +186,7 @@ describe('7cli', () => {
         { id: 2, text: 'secret', author: { handle: 'hidden' } },
       ] }));
     });
-    const run = () => spawn(process.execPath, ['bin/7cli.mjs', '--no-presence'], {
+    const run = () => spawn(process.execPath, ['bin/7cli.mjs', '--no-presence', '--notify', '--log'], {
       env: { HOME: dir, SEVENCLI_SESSION: session, SEVENCLI_PREFS: prefs, HUB_URL: server.url, REMILIA_API: server.url },
       timeout: 5000,
     });
@@ -202,6 +202,7 @@ describe('7cli', () => {
         output += chunk;
         if (!sent && output.includes('hello')) {
           sent = true;
+          child.stdin.write('/mute-files bob on\n/export ~/copy.json\n/mute-files bob off\n/export ~/copy.json\n/mute-files unknown off\n');
           child.stdin.write('/find secret\n/mut bob\n/r ~bob\n/r hello back\n');
         }
       });
@@ -210,6 +211,11 @@ describe('7cli', () => {
       child.stdin.end('/quit\n');
       assert.equal((await closed)[0], 0);
       assert.deepEqual(posts, [{ text: 'hello back', reply_to_id: '1' }]);
+      const copy = loadPrefs(join(dir, 'copy.json'));
+      const after = loadPrefs(prefs);
+      const fileMute = evaluate(copy, { handle: 'bob', text: 'visible' });
+      assert.ok(fileMute.hideFiles && !fileMute.filtered);
+      assert.ok(!after.muted.bob && !after.muted.unknown && !after.notify && !after.log);
       assert.match(output, /#1 .*~bob: hello/);
       assert.doesNotMatch(output, /~hidden/);
       assert.match(output, /Unknown or incomplete/);
@@ -281,6 +287,28 @@ describe('7cli', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  it('restores filter settings and rejects invalid imports without partial changes', () => {
+    const dir = mkdtempSync(join(tmpdir(), '7cli-import-'));
+    try {
+      const file = join(dir, 'prefs.json');
+      const p = loadPrefs(file);
+      importFilters(p, ['@Alice', '~constructor', '__proto__']);
+      importFilters(p, { version: 1, mode: 'hide', hideFiles: true, alerts: ['Ping'], keywords: [{ word: 'foo', whole: true }] });
+      const before = JSON.stringify(exportFilters(p));
+      for (const bad of [{}, { users: [{ name: 'a' }] }, { muted: ['alice'] }, { muted: { bob: { files: 'yes' } } }, { users: ['bob'], keywords: [{ word: 4 }] }, { alerts: ['a\u001bb'] }]) {
+        assert.throws(() => importFilters(p, bad));
+        assert.equal(JSON.stringify(exportFilters(p)), before);
+      }
+      savePrefs(exportFilters(p), file);
+      const restored = loadPrefs(file);
+      assert.equal(JSON.stringify(exportFilters(restored)), before);
+      assert.equal(evaluate(restored, { handle: 'alice', text: 'hi' }).mode, 'hide');
+      writeFileSync(file, '{broken');
+      assert.throws(() => loadPrefs(file), /Preserved/);
+      assert.equal(readFileSync(file, 'utf8'), '{broken');
+    } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 
   it('compares semver, checks updates, and appends chat logs', async () => {

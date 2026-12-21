@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { createInterface } from 'node:readline';
+import { homedir } from 'node:os';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import { RChat, EMOJI } from '../lib/rchat.mjs';
@@ -237,8 +238,9 @@ async function main() {
   const prefFile = prefsPath();
   const prefs = loadPrefs(prefFile);
   const persistPrefs = () => savePrefs(prefs, prefFile);
-  if (args.includes('--notify')) prefs.notify = true;
-  if (args.includes('--log')) prefs.log = true;
+  let notify = args.includes('--notify') || prefs.notify;
+  let logging = args.includes('--log') || prefs.log;
+  const filterPath = path => path.trim().replace(/^~\//, () => homedir() + '/');
 
   const ALL_CMDS = [
     '/help', '/reply', '/react', '/jump', '/view', '/open', '/images', '/older', '/who',
@@ -480,7 +482,7 @@ async function main() {
       const block = formatBlock(m);
       if (block.filtered) { noteAvoided(prefs); avoidedDirty = true; }
       if (block.text !== null) writeLine(block.text);
-      if (prefs.log && !initial && !older && !block.filtered) {
+      if (logging && !initial && !older && !block.filtered) {
         const { handle } = authorOf(m);
         const body = sanitize(m.text || '').replace(/\s+/g, ' ').trim();
         const med = block.media.map((x) => `[${x.kind} ${x.url}]`).join(' ');
@@ -488,7 +490,7 @@ async function main() {
       }
       if (block.ping && !initial && !older) {
         if (prefs.bell && process.stdout.isTTY) process.stdout.write('\x07');
-        if (prefs.notify) sendNotify(`7CLI · ~${authorOf(m).handle}`, sanitize(m.text || '[media]'));
+        if (notify) sendNotify(`7CLI · ~${authorOf(m).handle}`, sanitize(m.text || '[media]'));
       }
       if (autoImages && !initial && !older && block.media.length && !block.filtered) {
         await previewMessageImages(m, block.n);
@@ -612,7 +614,7 @@ async function main() {
         '  /filter files [on|off] Hide attachments for muted users',
         '  /mute-files <user>     Permanently hide attachments for one user',
         '  /pause                 Pause or resume filtering',
-        '  /export [file] | /import <file>',
+        '  /export [--force] [file] | /import <file>',
         '  /alert add|del|list    Highlight & ping on alert words',
         '  /bell | /notify        Toggle terminal bell | desktop notifications',
         '  /log [on|off|path]     Log chat to a local file',
@@ -693,7 +695,8 @@ async function main() {
       }
       const mode = muteM[2]?.toLowerCase();
       if (mode && !MODES.includes(mode)) { writeLine(yellow(`  Modes: ${MODES.join(', ')}`)); return; }
-      prefs.muted[target] = { ...(prefs.muted[target] || {}), ...(mode ? { mode } : {}) };
+      prefs.muted[target] = { ...prefs.muted[target], ...(mode ? { mode } : {}) };
+      delete prefs.muted[target].filesOnly;
       persistPrefs();
       writeLine(green(`  Muted ~${target}${mode ? ` (${mode})` : ''}.`));
       return;
@@ -714,8 +717,11 @@ async function main() {
       const h = mfM[1].toLowerCase();
       const cur = !!prefs.muted[h]?.files;
       const next = mfM[2] ? mfM[2].toLowerCase() === 'on' : !cur;
-      prefs.muted[h] = { ...(prefs.muted[h] || {}), files: next };
-      if (!next) delete prefs.muted[h].files;
+      if (next) {
+        prefs.muted[h] ??= { filesOnly: true };
+        prefs.muted[h].files = true;
+      } else if (prefs.muted[h]?.filesOnly) delete prefs.muted[h];
+      else if (prefs.muted[h]) delete prefs.muted[h].files;
       persistPrefs();
       writeLine(green(`  Permanent attachment hide for ~${h}: ${next ? 'on' : 'off'}.`));
       return;
@@ -794,9 +800,12 @@ async function main() {
 
     const expM = /^\/export(?:\s+(.+))?$/i.exec(text);
     if (expM) {
-      const dest = (expM[1] || '7cli-filters.json').trim();
+      const force = /^--force(?:\s|$)/.test(expM[1] || '');
+      const dest = filterPath(expM[1]?.replace(/^--force(?:\s+|$)/, '') || '7cli-filters.json');
       try {
-        writeFileSync(dest, JSON.stringify(exportFilters(prefs), null, 2) + '\n', { mode: 0o600 });
+        const filters = exportFilters(prefs);
+        if (force) savePrefs(filters, dest);
+        else writeFileSync(dest, JSON.stringify(filters, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
         writeLine(green(`  Exported filters to ${dest}.`));
       } catch (e) { writeLine(red(`  Export failed: ${e.message}`)); }
       return;
@@ -805,9 +814,11 @@ async function main() {
     const impM = /^\/import\s+(.+)$/i.exec(text);
     if (impM) {
       try {
-        const raw = JSON.parse(readFileSync(impM[1].trim(), 'utf8'));
-        const added = importFilters(prefs, raw);
-        persistPrefs();
+        const raw = JSON.parse(readFileSync(filterPath(impM[1]), 'utf8'));
+        const candidate = { ...prefs };
+        const added = importFilters(candidate, raw);
+        savePrefs(candidate, prefFile);
+        Object.assign(prefs, candidate);
         writeLine(green(`  Imported ${added.users} user(s) and ${added.keywords} keyword(s).`));
       } catch (e) { writeLine(red(`  Import failed: ${e.message}`)); }
       return;
@@ -841,7 +852,7 @@ async function main() {
 
     const notifyM = /^\/notify(?:\s+(on|off))?$/i.exec(text);
     if (notifyM) {
-      prefs.notify = notifyM[1] ? notifyM[1].toLowerCase() === 'on' : !prefs.notify;
+      prefs.notify = notify = notifyM[1] ? notifyM[1].toLowerCase() === 'on' : !notify;
       persistPrefs();
       writeLine(green(`  Desktop notifications: ${prefs.notify ? 'on' : 'off'}.`));
       return;
@@ -850,11 +861,12 @@ async function main() {
     const logM = /^\/log(?:\s+(.+))?$/i.exec(text);
     if (logM) {
       const arg = (logM[1] || '').trim();
-      if (!arg) prefs.log = !prefs.log;
+      if (!arg) prefs.log = !logging;
       else if (arg.toLowerCase() === 'on') prefs.log = true;
       else if (arg.toLowerCase() === 'off') prefs.log = false;
       else { prefs.logPath = arg; prefs.log = true; }
       persistPrefs();
+      logging = prefs.log;
       const target = prefs.logPath || defaultLogPath();
       writeLine(prefs.log ? green(`  Chat log on (${target}).`) : dim('  Chat log off.'));
       return;
