@@ -1,0 +1,364 @@
+import SwiftUI
+
+struct ChatView: View {
+    @Bindable var session: Session
+    @AppStorage("layout") private var preference = Mode.auto
+    @State private var bottom = true
+    @State private var focusedMessage: String?
+    @FocusState private var typing: Bool
+
+    var body: some View {
+        GeometryReader { proxy in
+            let panes = layout(proxy)
+            ZStack(alignment: .topLeading) {
+                VStack(spacing: 0) {
+                    toolbar(panes.mode, width: panes.first.width)
+                    if !session.query.isEmpty {
+                        Button("×  /find \(session.query)") { session.query = "" }
+                            .lineLimit(1).padding(10)
+                    }
+                    history(wide: panes.first.width >= 545)
+                    if panes.mode == .terminal {
+                        if panes.first.width > 535 && panes.first.height > 430 { shortcuts }
+                        composer
+                    }
+                }
+                .frame(width: panes.first.width, height: panes.first.height)
+                .clipped()
+                if panes.mode != .terminal {
+                    VStack(spacing: 0) {
+                        if panes.second.height >= 188 {
+                            if panes.mode == .book {
+                                TitleBar(label: "/who")
+                                roster
+                                if panes.second.height > 430, let target = session.reply ?? session.messages.last {
+                                    VStack(alignment: .leading, spacing: 9) {
+                                        Text(session.reply == nil ? "latest" : "replying to").foregroundStyle(Ink.dim)
+                                        speaker(target.handle) + Text(": ") + Text(verbatim: target.text)
+                                        HStack(spacing: 0) {
+                                            ForEach(Reaction.choices, id: \.self) { emoji in
+                                                Button(emoji) { Task { await session.react(emoji, to: target) } }
+                                                    .font(.title2).frame(maxWidth: .infinity, minHeight: 44)
+                                            }
+                                        }
+                                    }.lineLimit(2).font(.footnote.monospaced()).padding(12).background(Ink.bar)
+                                }
+                            }
+                            shortcuts
+                        }
+                        composer
+                        if panes.mode == .flex && panes.second.height > 292 && !typing {
+                            Keypad(session: session).padding(.horizontal, 7).padding(.vertical, 5)
+                        }
+                    }
+                    .frame(width: panes.second.width, height: panes.second.height, alignment: .top)
+                    .background(Ink.bg)
+                    .clipped()
+                    .offset(x: panes.second.minX, y: panes.second.minY)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        }
+        .sheet(isPresented: $session.showHelp) { commands }
+        .sheet(isPresented: $session.showWho) {
+            VStack { TitleBar(label: "/who · recent speakers"); roster }
+                .padding(.top).background(Ink.bg).presentationDetents([.medium, .large])
+        }
+        .confirmationDialog("Sign out of 777 on this phone?", isPresented: $session.confirmLogout) {
+            Button("Sign out", role: .destructive) { Task { await session.logout() } }
+        }
+    }
+
+    private func layout(_ proxy: GeometryProxy) -> Panels {
+        #if DEBUG && targetEnvironment(simulator)
+        for mode in Mode.allCases where CommandLine.arguments.contains("-" + mode.rawValue.lowercased()) {
+            return Panels(proxy.size, division: nil, preference: mode)
+        }
+        #endif
+        return Panels(proxy.size, division: proxy.activeFold, preference: preference)
+    }
+
+    private func toolbar(_ mode: Mode, width: CGFloat) -> some View {
+        HStack(spacing: 8) {
+            Text("7CLI").bold()
+            if width > 325 { Text("/global").foregroundStyle(Ink.dim) }
+            Spacer()
+            Text(session.demo ? "[preview]" : (session.status == nil ? "[\(mode.rawValue.lowercased())]" : "[retrying]"))
+                .foregroundStyle(session.demo || session.status != nil ? Ink.pink : Ink.green)
+            Menu {
+                Button("Commands", systemImage: "terminal") { session.showHelp = true }
+                Button("Recent speakers", systemImage: "person.2") { session.showWho = true }
+                Picker("Layout", selection: $preference) {
+                    ForEach(Mode.allCases, id: \.self) { mode in Text(mode.rawValue).tag(mode) }
+                }.pickerStyle(.menu)
+                if session.demo {
+                    Button("Exit preview", systemImage: "arrow.left") { Task { await session.logout() } }
+                } else {
+                    Toggle("Show 7CLI tag on 777", isOn: $session.sharing)
+                    Button("Sign out", role: .destructive) { session.confirmLogout = true }
+                }
+            } label: {
+                Image(systemName: "ellipsis").frame(width: 44, height: 44).contentShape(Rectangle())
+            }.accessibilityLabel("Commands and layout")
+        }
+        .lineLimit(1).minimumScaleFactor(0.75)
+        .font(.system(.subheadline, design: .monospaced))
+        .padding(.leading, 14).padding(.trailing, 3).background(Ink.bar)
+    }
+
+    private var filtered: [Message] {
+        if session.query.isEmpty { return session.messages }
+        return session.messages.filter {
+            $0.text.localizedCaseInsensitiveContains(session.query) ||
+            ("~" + $0.handle).localizedCaseInsensitiveContains(session.query)
+        }
+    }
+
+    private func history(wide: Bool) -> some View {
+        ScrollViewReader { scroll in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    if session.cursor != nil {
+                        Button("↑ /older") { Task { await session.refresh(older: true) } }.padding(12)
+                    }
+                    if filtered.isEmpty {
+                        Text(session.query.isEmpty ? "waiting for chat…" : "no matches")
+                            .foregroundStyle(Ink.dim).padding()
+                    }
+                    ForEach(filtered) { message in
+                        row(message, wide: wide)
+                    }
+                    Color.clear.frame(height: 4).id("end")
+                }.padding(.vertical, 8)
+            }
+            .defaultScrollAnchor(.bottom)
+            .onScrollGeometryChange(for: Bool.self) { geo in
+                geo.visibleRect.maxY >= geo.contentSize.height - 38
+            } action: { _, close in bottom = close }
+            .onChange(of: session.messages.last?.id) { old, _ in
+                if bottom || old == nil { scroll.scrollTo("end", anchor: .bottom) }
+            }
+            .onChange(of: focusedMessage) { _, id in
+                if let id { scroll.scrollTo(id, anchor: .center); focusedMessage = nil }
+            }
+            .overlay(alignment: .bottomTrailing) {
+                if !bottom {
+                    Button("↓ latest") { scroll.scrollTo("end", anchor: .bottom) }
+                        .font(.system(.caption, design: .monospaced)).padding(10).background(Ink.bar).padding(6)
+                }
+            }
+            .scrollDismissesKeyboard(.interactively)
+        }
+    }
+
+    private func speaker(_ handle: String) -> Text {
+        let own = handle == session.handle
+        var prefix = Text("")
+        for tag in session.tags[handle, default: []].prefix(2) {
+            if let name = tag.tag {
+                prefix = prefix + Text("[\(String(name.prefix(8)))] ").foregroundColor(Color(hex: tag.colour ?? "64df83"))
+            }
+        }
+        return prefix + Text("~\(handle)").foregroundColor(own ? Ink.green : Ink.name(handle))
+    }
+
+    private func row(_ message: Message, wide: Bool) -> some View {
+        let parent = session.messages.first { $0.id == message.reply }
+        return HStack(alignment: .top, spacing: 9) {
+            if wide || message.date != nil {
+                Text(timestamp(message)).font(.system(.caption, design: .monospaced))
+                    .foregroundStyle(Ink.dim).padding(.top, 2)
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                Group {
+                    speaker(message.handle).bold() + Text(": ") + Text(verbatim: message.text)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                if let id = message.reply {
+                    Button(parent.map { "↩ ~\($0.handle)  \($0.text)" } ?? "↩ #\(id)") {
+                        session.query = ""
+                        focusedMessage = id
+                    }.disabled(parent == nil).lineLimit(1).foregroundStyle(Ink.dim).font(.caption.monospaced())
+                }
+                ForEach(message.media.compactMap(\.link), id: \.self) { url in
+                    Link("[file] \(url.host() ?? "") ↗", destination: url).lineLimit(1).foregroundStyle(Ink.cyan)
+                }
+                if !message.reactions.isEmpty {
+                    HStack(spacing: 9) {
+                        ForEach(message.reactions, id: \.emoji) { reaction in
+                            Button("\(reaction.emoji) \(reaction.count)") {
+                                Task { await session.react(reaction.emoji, to: message) }
+                            }
+                            .font(.footnote.monospaced()).padding(.vertical, 5).padding(.horizontal, 6)
+                            .foregroundStyle(session.reacted(reaction.emoji, to: message) ? Ink.green : Ink.white)
+                            .background(Ink.bar)
+                        }
+                    }
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 13).padding(.vertical, wide ? 9 : 7)
+        .font(.system(.subheadline, design: .monospaced))
+        .background(session.reply?.id == message.id ? Ink.bar : Ink.bg)
+        .contentShape(Rectangle())
+        .onTapGesture { session.reply = message }
+        .contextMenu {
+            Button("Reply", systemImage: "arrowshape.turn.up.left") { session.reply = message }
+            Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = message.text }
+            ForEach(Reaction.choices, id: \.self) { emoji in
+                Button(emoji) { Task { await session.react(emoji, to: message) } }
+            }
+        }
+    }
+
+    private func timestamp(_ message: Message) -> String {
+        if let date = message.date {
+            return date.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute())
+        }
+        return session.demo ? "10:\(40 + (Int(message.id) ?? 0) / 3)" : "--:--"
+    }
+
+    private var composer: some View {
+        VStack(spacing: 0) {
+            Rectangle().fill(Ink.rule).frame(height: 1)
+            if let warning = session.error ?? session.status {
+                Button {
+                    if session.error != nil { session.error = nil } else { Task { await session.refresh() } }
+                } label: {
+                    Text(warning + (session.error == nil ? " ↻" : " ×"))
+                        .foregroundStyle(Ink.pink).font(.footnote.monospaced()).lineLimit(2).padding(7)
+                }
+            }
+            if let target = session.reply {
+                Button("↩ ~\(target.handle)  \(target.text)  ×") { session.reply = nil }
+                    .lineLimit(1).font(.footnote.monospaced()).padding(7)
+            }
+            HStack(spacing: 8) {
+                Button { session.showHelp = true } label: {
+                    Text("~\(String((session.handle ?? "").prefix(10)))>").bold().foregroundStyle(Ink.green).lineLimit(1).truncationMode(.middle)
+                        .fixedSize(horizontal: true, vertical: false).frame(minHeight: 44, alignment: .leading)
+                }.accessibilityLabel("Show slash commands")
+                TextField("message or /help", text: $session.draft)
+                    .autocorrectionDisabled().textInputAutocapitalization(.never).focused($typing)
+                    .submitLabel(.send).onSubmit { Task { await session.submit() } }
+                Button { Task { await session.submit() } } label: {
+                    Image(systemName: session.working ? "ellipsis" : "return")
+                        .font(.headline.bold()).foregroundStyle(Ink.bg)
+                        .frame(width: 44, height: 40).background(Ink.green)
+                }.accessibilityLabel("Send").disabled(session.working)
+            }.padding(.leading, 13).padding(.trailing, 8).padding(.vertical, 6)
+        }.background(Ink.bar)
+    }
+
+    private var shortcuts: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(["/help", "/r", "/react", "/who", "/find", "/roll", "/flip", "/older"], id: \.self) { cmd in
+                    Button(cmd) { choose(cmd) }.foregroundStyle(Ink.cyan).padding(.horizontal, 11).frame(height: 39)
+                        .background(Ink.bar)
+                }
+            }.padding(.horizontal, 9).padding(.vertical, 6)
+        }.fixedSize(horizontal: false, vertical: true).font(.system(.subheadline, design: .monospaced))
+    }
+
+    private func choose(_ command: String) {
+        session.showHelp = false
+        switch command {
+        case "/who": session.showWho = true
+        case "/help": session.showHelp = true
+        case "/older": Task { await session.refresh(older: true) }
+        case "/logout": session.confirmLogout = true
+        default:
+            if !session.draft.hasPrefix("/") { session.draft = command + " " + session.draft }
+            else { session.draft = command + " " }
+        }
+    }
+
+    private var roster: some View {
+        let speakers = Set(session.messages.map(\.handle)).sorted()
+        return ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(speakers, id: \.self) { handle in
+                    Button {
+                        session.reply = session.messages.last { $0.handle == handle }
+                        session.showWho = false
+                    } label: {
+                        HStack {
+                            speaker(handle).bold()
+                            Spacer()
+                            Image(systemName: "arrowshape.turn.up.left").foregroundStyle(Ink.dim)
+                        }.frame(minHeight: 44).contentShape(Rectangle())
+                    }.accessibilityLabel("Reply to \(handle)")
+                }
+            }.font(.system(.subheadline, design: .monospaced)).padding(.horizontal, 14)
+        }
+    }
+
+    private var commands: some View {
+        let rows = [
+            ("/r", "[~user] message"), ("/react", "[~user] 1–5   😹 🤍 👍 😮 🔥"),
+            ("/who", "recent speakers"), ("/find", "search loaded chat"), ("/older", "earlier messages"),
+            ("/roll", "[maximum]"), ("/flip", "flip a coin"), ("/shrug", "[message]"),
+            ("/presence", "on / off · public tag"), ("/logout", "sign out")
+        ]
+        return ScrollView {
+            VStack(spacing: 0) {
+                TitleBar(label: "7cli /help")
+                ForEach(rows, id: \.0) { item in
+                    Button { choose(item.0) } label: {
+                        HStack {
+                            Text(item.0).bold()
+                            Spacer()
+                            Text(item.1).foregroundStyle(Ink.white)
+                        }.padding(.horizontal).frame(minHeight: 46).contentShape(Rectangle())
+                    }
+                }
+                Text("Tap a line to reply. Hold to react or copy.")
+                    .foregroundStyle(Ink.dim).padding()
+                Credits().padding(.vertical, 20)
+            }
+        }.padding(.top).font(.system(.subheadline, design: .monospaced)).background(Ink.bg)
+    }
+}
+
+private struct Keypad: View {
+    let session: Session
+    @State private var caps = false
+    @State private var symbols = false
+
+    var body: some View {
+        let rows = symbols ? ["1234567890", "-_+=:;()@", "!?.,#&*"] : ["qwertyuiop", "asdfghjkl", "zxcvbnm"]
+        VStack(spacing: 6) {
+            ForEach(rows, id: \.self) { line in
+                HStack(spacing: 5) {
+                    if line == rows.last { key("⇧", label: "Shift") { caps.toggle() } }
+                    ForEach(line.map(String.init), id: \.self) { letter in
+                        let input = caps ? letter.uppercased() : letter
+                        key(input) { session.draft += input; caps = false }
+                    }
+                    if line == rows.last {
+                        key("⌫", label: "Delete") { if !session.draft.isEmpty { session.draft.removeLast() } }
+                    }
+                }.padding(.horizontal, line == rows[1] ? 18 : 0)
+            }
+            HStack(spacing: 5) {
+                key(symbols ? "abc" : "123") { symbols.toggle() }
+                key("/") { session.draft += "/" }
+                key("~") { session.draft += "~" }
+                key("space") { session.draft += " " }.frame(minWidth: 115)
+                key(".") { session.draft += "." }
+                key("↵", label: "Send") { Task { await session.submit() } }
+            }
+        }
+    }
+
+    private func key(_ value: String, label: String? = nil, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(value).lineLimit(1).minimumScaleFactor(0.65).foregroundStyle(Ink.white)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(RoundedRectangle(cornerRadius: 5).fill(Ink.bar))
+        }.accessibilityLabel(label ?? value)
+    }
+}

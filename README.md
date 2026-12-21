@@ -1,5 +1,16 @@
 # 7cli
 
+**[iPhone Duo](ios/README.md) · [Android](android/README.md) · [Mobile downloads](https://github.com/dexedrne/7cli/releases/tag/mobile-v0.1.0)**
+
+This fork adds an unofficial mobile port of [Sneed’s original 7CLI](https://github.com/sneedragon/7cli) (~777). Try the offline preview or sign in with a separate phone session. The iPhone download needs signing. The original terminal client and its installation instructions are below.
+
+<p>
+  <img src="ios/screens/flex.png" width="32%" alt="7CLI Flex with a keyboard below the fold">
+  <img src="ios/screens/book.png" width="65%" alt="7CLI Book with the chat and recent speakers side by side">
+</p>
+
+## Original desktop client
+
 Terminal client for remilia.net global chat, built on [remilia-chat-kit](https://github.com/sneedragon/remilia-chat-kit) and connected to [777.network](https://sevensevenseven.net).
 
 No dependencies. Node 20 or newer.

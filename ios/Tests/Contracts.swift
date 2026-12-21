@@ -1,0 +1,130 @@
+import Foundation
+import CoreGraphics
+
+private final class Mock: URLProtocol, @unchecked Sendable {
+    static let responses = Queue()
+    struct Exchange {
+        let path: String
+        let auth: String?
+        let status: Int
+        let json: String
+        let body: [String: Any]?
+        init(_ path: String, _ auth: String?, _ json: String, _ status: Int = 200, body: [String: Any]? = nil) {
+            self.path = path
+            self.auth = auth
+            self.json = json
+            self.status = status
+            self.body = body
+        }
+    }
+    final class Queue: @unchecked Sendable {
+        let lock = NSLock()
+        private var items = [Exchange]()
+        func add(_ batch: [Exchange]) { lock.withLock { items += batch } }
+        func pop() -> Exchange { lock.withLock { items.removeFirst() } }
+        func check() { lock.withLock { precondition(items.isEmpty) } }
+    }
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        let e = Mock.responses.pop()
+        let url = request.url!
+        let host = e.path.hasPrefix("/api/v1/") ? "www.remilia.net" : "sevensevenseven.net"
+        precondition(url.absoluteString == "https://" + host + e.path)
+        precondition(request.value(forHTTPHeaderField: "Authorization") == e.auth.map { "Bearer " + $0 })
+        if let body = e.body {
+            precondition(request.httpMethod == "POST")
+            let input = request.httpBodyStream ?? InputStream(data: request.httpBody!)
+            input.open()
+            defer { input.close() }
+            let actual = try! JSONSerialization.jsonObject(with: input) as! NSDictionary
+            precondition(actual.isEqual(to: body))
+        } else { precondition(request.httpMethod == "GET") }
+        client!.urlProtocol(self, didReceive: HTTPURLResponse(url: url, statusCode: e.status,
+            httpVersion: nil, headerFields: nil)!, cacheStoragePolicy: .notAllowed)
+        client!.urlProtocol(self, didLoad: Data(e.json.utf8))
+        client!.urlProtocolDidFinishLoading(self)
+    }
+    override func stopLoading() {}
+}
+
+@main struct Contracts {
+    @MainActor static func main() async throws {
+        let screen = CGSize(width: 626, height: 890)
+        let flex = Panels(screen, division: CGRect(x: 0, y: 425, width: 626, height: 40), preference: .auto)
+        precondition(flex.mode == .flex && flex.first.height == 425 && flex.second.height == 425)
+        let book = Panels(.init(width: 890, height: 626),
+                          division: CGRect(x: 419, y: 0, width: 28, height: 626), preference: .terminal)
+        precondition(book.mode == .book && book.first.width == 419 && book.second.minX == 447)
+        let keyboard = Panels(.init(width: 626, height: 470),
+                              division: CGRect(x: 0, y: 425, width: 626, height: 40), preference: .auto)
+        precondition(keyboard.first.maxY <= 425 && keyboard.second.isEmpty)
+        precondition(Panels(.init(width: 466, height: 678), division: nil, preference: .auto).mode == .terminal)
+        precondition(Panels(screen, division: nil, preference: .flex).second.minY == 465)
+        let q = Mock.responses
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [Mock.self]
+        var saved: Account?
+        let client = Client(config: config) { saved = $0 }
+        let s = Session(client: client, restore: false)
+        s.preview()
+        precondition(s.demo && s.messages.count == 15)
+        s.draft = "/find chips"
+        await s.submit()
+        precondition(s.query == "chips")
+        s.draft = "local only"
+        await s.submit()
+        precondition(s.error != nil && s.draft == "local only")
+        await s.logout()
+        precondition(s.messages.isEmpty && saved == nil)
+        let messages = "/api/v1/global-chat/messages"
+        let page = messages + "?limit=50"
+        let sample = #"{"data":{"messages":[{"id":"10","author":{"handle":"Test"},"text":"hi","created_at":"2026-12-21T01:23:42.238Z"},{"id":9}],"next_cursor":9,"has_more":true}}"#
+        q.add([
+            .init("/cli/start", nil, #"{"code":"ABC&DEF","secret":"mock","expiresIn":300}"#, body: [:]),
+            .init("/cli/poll", nil, #"{"status":"ok","handle":"tester","cliToken":"local"}"#,
+                  body: ["code":"ABC&DEF","secret":"mock"]),
+            .init("/cli/token", "local", #"{"token":"one","cliToken":"rotated"}"#, body: ["silent":true]),
+            .init(page, "one", "{}", 401),
+            .init("/cli/token", "rotated", #"{"token":"two"}"#, body: ["silent":true]),
+            .init(page, "two", sample),
+            .init(page+"&before=9", "two", #"{"messages":[{"id":8},{"id":"9"}],"has_more":false}"#),
+            .init(messages, "two", "{}", body: ["text":"hi!", "reply_to_id":"10"]),
+            .init(page, "two", sample),
+            .init(messages+"/10/reactions", "two", "{}", body: ["is_reacted":true,"emoji":"🔥"]),
+            .init(page, "two", sample),
+            .init(messages+"/10/reactions", "two", "{}", body: ["is_reacted":false,"emoji":"🔥"]),
+            .init(page, "two", sample),
+            .init(messages, "two", "{}", 429, body: ["text":"keep this"]),
+            .init("/cli/logout", "rotated", "{}", body: [:])
+        ])
+        await s.start()
+        let login = s.login!
+        precondition(login.browserURL.absoluteString == "https://sevensevenseven.net/cli/auth?code=ABC%26DEF")
+        await s.poll(login)
+        await s.refresh()
+        precondition(saved?.cliToken == "rotated" && s.cursor == "9")
+        precondition(s.messages.map(\.id) == ["9","10"] && s.messages.last?.date != nil)
+        await s.refresh(older: true)
+        precondition(s.messages.map(\.id) == ["8","9","10"] && s.cursor == nil)
+        s.draft = "/r ~test hi!"
+        await s.submit()
+        precondition(s.draft.isEmpty && s.error == nil)
+        s.draft = "/react 5"
+        await s.submit()
+        precondition(s.draft.isEmpty && s.error == nil)
+        s.draft = "/react 5"
+        await s.submit()
+        precondition(s.draft.isEmpty && s.error == nil)
+        s.draft = "/unsupported"
+        await s.submit()
+        precondition(s.error != nil && !s.draft.isEmpty)
+        s.draft = "keep this"
+        await s.submit()
+        precondition(s.error != nil && s.draft == "keep this")
+        await s.logout()
+        q.check()
+        precondition(saved == nil && s.handle == nil && s.messages.isEmpty && s.draft.isEmpty)
+        print("PASS · layouts, preview, auth, token rotation, 401 retry, history, replies, reactions, failure and logout")
+    }
+}

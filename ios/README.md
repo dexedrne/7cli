@@ -1,0 +1,60 @@
+# 7CLI on iPhone Duo
+
+A SwiftUI port of [Sneed’s 7CLI](https://github.com/sneedragon/7cli) for [RemiliaNET](https://www.remilia.net/) global chat. This is an independent fork. The [original client on 777](https://sevensevenseven.net/p/7cli) and its [MIT license](../LICENSE) stay with it.
+
+<p>
+  <img src="screens/small.png" width="26%" alt="Compact chat on a phone">
+  <img src="screens/flat.png" width="33%" alt="Wide terminal with a row of slash commands">
+  <img src="screens/flex.png" width="33%" alt="Flex mode with a terminal keyboard below the fold">
+</p>
+
+These simulator previews use fictional chat and fixed viewport sizes. Tap **Try offline preview** to explore the same sample conversation. The preview never connects to chat or sends anything.
+
+## Install
+
+Open [SevenDuo.xcodeproj](SevenDuo.xcodeproj) in Xcode 27.2 or later. Choose the SevenDuo scheme and an iPhone simulator, then run. For your own phone, select your development team under Signing & Capabilities and choose the device. Use a unique bundle identifier if Xcode asks for one. The deployment target is iOS 18. Native fold detection needs iOS 27.1 or newer.
+
+The [public IPA](https://github.com/dexedrne/7cli/releases/tag/mobile-v0.1.0) is unsigned and requires your own signing. The app uses the 777 browser approval flow. Check the displayed code before approving. Sign-in is stored in the phone’s Keychain, independent of the desktop client.
+
+## Fold the phone
+
+| Position | Behavior |
+| --- | --- |
+| Closed | The cover screen shows a single terminal and prompt. Tap the prompt for commands. |
+| Flat | A wider portrait screen adds timestamps and a scrollable command row. Wide landscape shows the speaker list. |
+| Flex | Chat stays above the horizontal fold. The lower pane has shortcuts and a touch keyboard with slash and tilde keys. Tap the text field for the system keyboard. |
+| Book | Chat runs on the left. Recent speakers, reactions and the prompt run on the right. |
+
+<img src="screens/book.png" width="80%" alt="Book layout with speakers, reactions and command prompt on the right">
+
+**… → Layout** lets you try a split on a flat display. A real fold takes priority. Auto uses SwiftUI’s active division region, including its position and width. Book needs space for two columns. A narrow window falls back to the compact terminal. If the system keyboard covers the lower pane, the prompt moves beside the visible chat. Your draft and reply target stay in memory as the layout changes.
+
+## Commands
+
+Tap a message to reply. Hold to copy or react. The green handle opens the command list. The ellipsis menu also controls layout, public presence and sign-out.
+
+| Input | Result |
+| --- | --- |
+| `/help` | Open the command list |
+| `/r [~name] text` or `/reply` | Reply to a selected line or the last matching message |
+| `/react [~name] 1–5` | Toggle 😹 🤍 👍 😮 🔥 in that order |
+| `/find words` | Filter loaded messages. Run `/find` alone to clear. |
+| `/who` | Recent speakers with their live 777 tags |
+| `/older` | Fetch the previous page when available |
+| `/presence on` or `/presence off` | Opt into or leave the public 7CLI tag and active count on 777 |
+| `/roll [max]`, `/flip`, `/shrug [text]` | Send a roll, coin flip or shrug |
+| `/logout` | Confirm sign-out for this phone |
+
+Presence defaults to off. Chat reads and posts go to RemiliaNET. The app sends recent handles to 777 to look up game tags. Turning on presence also reports activity and reactions to 777. Sign-out clears the local token and requests revocation. The app only refreshes chat in the foreground. Desktop game commands, file uploads and background notifications are outside this build.
+
+## Verify on a Mac
+
+Run in this directory with the Xcode toolchain selected.
+
+```sh
+swiftc -swift-version 6 -parse-as-library SevenDuo/Models.swift SevenDuo/Client.swift SevenDuo/Session.swift Tests/Contracts.swift -o /tmp/7cli-check
+/tmp/7cli-check
+xcodebuild -project SevenDuo.xcodeproj -scheme SevenDuo -configuration Debug -destination 'generic/platform=iOS Simulator' build
+```
+
+The checks use an in-memory account and a mock network transport. Simulator Debug launch arguments include `-demo` and one optional layout override from `-terminal`, `-flex` or `-book`.
