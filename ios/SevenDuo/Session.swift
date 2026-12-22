@@ -54,6 +54,8 @@ final class Session {
     var query = ""
     var showHelp = false
     var showWho = false
+    var showBeetle = false
+    private(set) var game = BeetlePanel()
     var confirmLogout = false
     var working = false
     var cursor: String?
@@ -163,6 +165,8 @@ final class Session {
         fetching = false
         showHelp = false
         showWho = false
+        showBeetle = false
+        game = BeetlePanel()
         cursor = nil
         nextTags = .distantPast
     }
@@ -298,6 +302,62 @@ final class Session {
         } catch { if id == accountID { failed(error) } }
     }
 
+    func showShelf(_ name: String) {
+        guard !game.busy else { return }
+        guard let url = BeetleStatus.shelf(name) else { error = "Use /trophy [~handle]"; return }
+        game.shelf = url
+        showBeetle = true
+    }
+
+    func beetle(_ action: BeetleAction? = nil) async {
+        guard handle != nil, !game.busy else { return }
+        game.shelf = nil
+        showBeetle = true
+        game.note = nil
+        game.problem = nil
+        if demo {
+            game.update(BeetleStatus(level: 7, xp: 777, beetle_count: 12, inventory: ["blue_beetle": 3, "cheese": 14],
+                                     cooldowns: ["beetleHunt": 125000, "claimUBC": 4150000]))
+            game.note = "Offline preview. No game actions sent."
+            return
+        }
+        if let action, let deadline = game.deadlines[action], deadline > Date.now {
+            game.problem = "\(action.label) is on cooldown."
+            return
+        }
+        let id = accountID
+        game.busy = true
+        defer { if id == accountID { game.busy = false } }
+        do {
+            let before = try await client.beetleStatus()
+            guard id == accountID else { return }
+            game.update(before)
+            guard let action else { return }
+            guard game.deadlines[action] == nil else {
+                game.problem = "\(action.label) is on cooldown."
+                return
+            }
+            let result = try await client.beetleAction(action)
+            guard id == accountID else { return }
+            game.note = "✓ " + action.label + (result.reward.isEmpty ? "" : " · " + result.reward)
+            // A failed status refresh must never replay a successful action.
+            let after = try await client.beetleStatus()
+            guard id == accountID else { return }
+            game.update(after)
+            if result.reward.isEmpty, let gained = after.gains(from: before) {
+                if !gained.isEmpty { game.note = "✓ " + action.label + " · " + gained }
+                else if action == .hunt { game.note = "✓ Beetle Hunt · no beetles this time" }
+            }
+        } catch {
+            guard id == accountID else { return }
+            if error as? ChatError == .expired { failed(error); return }
+            if let ms = (error as? BeetleIssue)?.cooldownMs, let action {
+                game.deadlines[action] = Date.now.addingTimeInterval(ms / 1000)
+            }
+            game.problem = game.note == nil ? error.localizedDescription : "Status update failed. Refresh to check your inventory."
+        }
+    }
+
     func insertCommand(_ command: String) {
         guard !working else { return }
         // Keep the message separate from shortcuts that take their own arguments.
@@ -326,6 +386,16 @@ final class Session {
         var target = standalone ? nil : selected
         var body = line
         switch command {
+        case "/trophy", "/beetle":
+            guard !game.busy else { return }
+            showShelf(rest.isEmpty ? handle ?? "" : rest)
+            if error != nil { return }
+        case "/cd", "/cooldowns", "/inventory", "/inv", "/claim", "/hunt", "/ubc", "/cheese", "/junk", "/faucet":
+            guard rest.isEmpty else { error = "Use \(command) without arguments."; return }
+            guard !game.busy else { return }
+            draft = ""
+            await beetle(BeetleAction(command: command))
+            return
         case "/help": showHelp = true
         case "/who", "/muted": showWho = true
         case "/mute", "/unmute":

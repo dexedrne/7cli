@@ -106,6 +106,10 @@ private final class Mock: URLProtocol, @unchecked Sendable {
         let s = Session(client: client, restore: false)
         s.preview()
         precondition(s.demo && s.messages.count == 15)
+        s.draft = "/claim"
+        await s.submit()
+        precondition(s.showBeetle && s.game.note?.contains("Offline preview") == true)
+        s.showBeetle = false
         s.reply = s.messages.last
         s.draft = "/mute ~Ribbon"
         await s.submit()
@@ -157,6 +161,9 @@ private final class Mock: URLProtocol, @unchecked Sendable {
         precondition(s.messages.isEmpty && saved == nil && !s.hasParkedDraft && s.draft.isEmpty)
         let messages = "/api/v1/global-chat/messages"
         let page = messages + "?limit=50"
+        let game = "/api/v1/me/beetle"
+        let ready = #"{"data":{"level":7,"xp":151,"beetle_count":9,"inventory":{"red_beetle":1},"cooldowns":{}}}"#
+        let caught = #"{"inventory":{"red_beetle":3},"cooldowns":{"catchBeetle":60000}}"#
         let sample = #"{"data":{"messages":[{"id":"10","author":{"handle":"Test"},"text":"hi","created_at":"2026-12-21T01:23:42.238Z"},{"id":9}],"next_cursor":9,"has_more":true}}"#
         let target = #"{"messages":[{"id":10,"text":"hi","reactions":[{"emoji":"🔥","count":1,"is_reacted":false}]}]}"#
         let reacted = #"{"messages":[{"id":10,"text":"edited","reactions":[{"emoji":"🔥","count":2,"is_reacted":true}]}]}"#
@@ -170,6 +177,21 @@ private final class Mock: URLProtocol, @unchecked Sendable {
             .init("/cli/token", "rotated", #"{"token":"two"}"#, body: ["silent":true]),
             .init(page, "two", sample),
             .init(page+"&before=9", "two", #"{"messages":[{"id":8},{"id":"9"}],"has_more":false}"#),
+            .init(game, "two", ready),
+            .init(game, "two", ready),
+            .init(game + "/actions/catch", "two", #"{"data":{"success":true}}"#, hold: true, body: [:]),
+            .init(game, "two", caught),
+            .init(game, "two", ready),
+            .init(game + "/actions/hunt", "two", #"{"success":true,"result":[]}"#, body: [:]),
+            .init(game, "two", ready),
+            .init(game, "two", ready),
+            .init(game + "/actions/claim-cheese", "two", #"{"data":{"success":true,"result":{"cheese":11,"streak":6}}}"#, body: [:]),
+            .init(game, "two", "{}", 503),
+            .init(game, "two", ready),
+            .init(game + "/actions/claim-junk", "two", #"{"error":{"cooldownMs":95000}}"#, 429, body: [:]),
+            .init(game, "two", "{}", 403),
+            .init(game, "two", ready),
+            .init(game + "/actions/hunt", "two", #"{"data":{"success":false,"cooldownMs":10000}}"#, body: [:]),
             .init(page, "two", sample, hold: true),
             .init(messages, "two", "{}", body: ["text":"hi!", "reply_to_id":"10"]),
             .init(page, "two", target),
@@ -193,6 +215,52 @@ private final class Mock: URLProtocol, @unchecked Sendable {
         precondition(s.messages.map(\.id) == ["9","10"] && s.messages.last?.date != nil)
         await s.refresh(older: true)
         precondition(s.messages.map(\.id) == ["8","9","10"] && s.cursor == nil)
+        let now = Date.now
+        precondition(BeetleStatus.remaining(until: now.addingTimeInterval(3601.1), now: now) == "1:00:02")
+        precondition(BeetleStatus.remaining(until: now, now: now) == "ready")
+        precondition(BeetleAction(command: "/cheese") == .ubc && BeetleAction(command: "/junk") == .junk)
+        s.draft = "/beetle ~Test"
+        await s.submit()
+        precondition(s.game.shelf?.absoluteString == "https://www.remilia.net/api/beetle/trophy/~test/shelf")
+        s.draft = "/trophy"
+        await s.submit()
+        precondition(s.game.shelf?.absoluteString.hasSuffix("/~tester/shelf") == true)
+        for invalid in ["/claim now", "/hunt 2", "/beetle ../../bad", "/trophy a b", "/claimx"] {
+            s.draft = invalid
+            await s.submit()
+            precondition(s.error != nil && s.draft == invalid)
+        }
+        s.reply = s.messages.last
+        s.draft = "keep writing"
+        s.insertCommand("/cooldowns")
+        await s.submit()
+        precondition(s.game.status?.level == 7 && s.game.deadlines.isEmpty && s.game.shelf == nil)
+        precondition(s.draft == "keep writing" && s.reply?.id == "10")
+        s.draft = "/claim"
+        let claim = Task { await s.submit() }
+        for _ in 0..<200 where !q.held { try await Task.sleep(for: .milliseconds(10)) }
+        precondition(q.held && s.game.busy)
+        await s.beetle(.claim)
+        q.release()
+        await claim.value
+        precondition(s.game.note?.contains("+2 red beetle") == true)
+        await s.beetle(.claim)
+        precondition(s.game.problem?.contains("cooldown") == true)
+        s.draft = "/HUNT"
+        await s.submit()
+        precondition(s.game.note?.contains("no beetles") == true)
+        s.draft = "/ubc"
+        await s.submit()
+        precondition(s.game.note?.contains("+11 cheese · streak 6") == true && s.game.problem != nil)
+        s.draft = "/faucet"
+        await s.submit()
+        precondition(s.game.deadlines[.junk] != nil && s.game.problem == "On cooldown.")
+        s.draft = "/inv"
+        await s.submit()
+        precondition(s.game.problem?.contains("access denied") == true && s.handle == "tester" && !s.game.busy)
+        await s.beetle(.hunt)
+        precondition(s.game.deadlines[.hunt] != nil && s.game.note == nil)
+        s.showBeetle = false
         let poll = Task { await s.refresh() }
         for _ in 0..<200 where !q.held { try await Task.sleep(for: .milliseconds(10)) }
         precondition(q.held)
@@ -235,6 +303,7 @@ private final class Mock: URLProtocol, @unchecked Sendable {
         precondition(s.messages.map(\.id) == ["8","9","10","11","12","13","14"] && s.cursor == nil)
         await s.logout()
         q.check()
+        precondition(s.game.status == nil && !s.showBeetle)
         precondition(saved == nil && s.handle == nil && s.messages.isEmpty && s.draft.isEmpty)
         let history = (1...501).map { "{\"id\":\($0)}" }.joined(separator: ",")
         try client.setAccount(Account(cliToken: "later", handle: "tester"))
@@ -274,6 +343,6 @@ private final class Mock: URLProtocol, @unchecked Sendable {
         live.cancel()
         await live.value
         q.check()
-        print("PASS · layouts, preview, search, unread count, mute, shortcut drafts, sign-in retry, token rotation, 401, gap recovery, history, replies, reactions and logout")
+        print("PASS · BeetleGame, layouts, preview, search, unread count, mute, shortcut drafts, sign-in retry, token rotation, 401, gap recovery, history, replies, reactions and logout")
     }
 }

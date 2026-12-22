@@ -78,6 +78,7 @@ struct ChatView: View {
                 }
             }
         }
+        .sheet(isPresented: $session.showBeetle) { BeetleView(session: session) }
         .sheet(isPresented: $session.showHelp) { commands }
         .sheet(isPresented: $session.showWho) {
             VStack { TitleBar(label: "/who · recent speakers"); roster }
@@ -109,6 +110,7 @@ struct ChatView: View {
             }.accessibilityLabel("Search loaded chat")
             Menu {
                 Button("Commands", systemImage: "terminal") { session.showHelp = true }
+                Button("BeetleGame", systemImage: "ant.fill") { Task { await session.beetle() } }
                 Button("Recent speakers", systemImage: "person.2") { session.showWho = true }
                 Picker("Layout", selection: $preference) {
                     ForEach(Mode.allCases, id: \.self) { mode in Text(mode.rawValue).tag(mode) }
@@ -276,6 +278,7 @@ struct ChatView: View {
             if message.handle != session.handle?.lowercased() {
                 Button("Mute ~\(message.handle)", systemImage: "speaker.slash") { session.setMuted(message.handle, true) }
             }
+            Button("Trophy shelf", systemImage: "trophy") { session.showShelf(message.handle) }
             Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = message.text }
             ForEach(Reaction.choices, id: \.self) { emoji in
                 Button(emoji) { Task { await session.react(emoji, to: message) } }
@@ -327,7 +330,7 @@ struct ChatView: View {
     }
 
     private var shortcuts: some View {
-        let keys = ["/help", "/r", "/react", "/who", "/find", "/roll", "/flip", "/older"]
+        let keys = ["/help", "/r", "/react", "/cd", "/who", "/find", "/roll", "/flip", "/older", "/claim", "/hunt", "/ubc", "/junk", "/trophy"]
         return ViewThatFits(in: .horizontal) {
             shortcutRow(keys, count: 8)
             shortcutRow(keys, count: 4)
@@ -362,6 +365,7 @@ struct ChatView: View {
         switch command {
         case "/find":
             if session.query.isEmpty { openingSearch = true } else { searching = true }
+        case "/cd", "/inventory": Task { await session.beetle() }
         case "/who": session.showWho = true
         case "/help": session.showHelp = true
         case "/older": Task { await session.refresh(older: true) }
@@ -399,6 +403,10 @@ struct ChatView: View {
         let rows = [
             ("/r", "[~user] message"), ("/react", "[~user] 1–5   😹 🤍 👍 😮 🔥"),
             ("/who", "recent speakers"), ("/find", "search loaded chat"), ("/older", "earlier messages"),
+            ("/cd", "BeetleGame · /cooldowns"), ("/inventory", "items · /inv"),
+            ("/claim", "catch a beetle"), ("/hunt", "Beetle Hunt"),
+            ("/ubc", "claim cheese · /cheese"), ("/junk", "Junk Faucet · /faucet"),
+            ("/trophy", "[~user] shelf · /beetle"),
             ("/roll", "[maximum]"), ("/flip", "flip a coin"), ("/shrug", "[message]"),
             ("/mute", "~user"), ("/unmute", "~user"), ("//", "literal slash"),
             ("/presence", "on / off · public tag"), ("/logout", "sign out")

@@ -84,7 +84,14 @@ final class Client {
         }
         let (data, response) = try await transport.data(for: req)
         guard let code = (response as? HTTPURLResponse)?.statusCode else { throw ChatError.malformed }
-        guard 200..<300 ~= code else { throw ChatError.http(code) }
+        if !(200..<300).contains(code) {
+            if code != 401, url.path.hasPrefix("/api/v1/me/beetle") {
+                let result = try? decodeResponse(BeetleResult.self, data)
+                if let result { _ = try result.checked(status: code) }
+                if code == 403 { throw BeetleIssue.access }
+            }
+            throw ChatError.http(code)
+        }
         return data
     }
 
@@ -137,6 +144,10 @@ final class Client {
             url.append(queryItems: [URLQueryItem(name: "limit", value: "50")])
             if let before { url.append(queryItems: [URLQueryItem(name: "before", value: before)]) }
         }
+        return try await authorized(url, body: body)
+    }
+
+    private func authorized(_ url: URL, body: [String: Any]? = nil) async throws -> Data {
         let id = sessionID
         for attempt in 0...1 {
             guard id == sessionID else { throw CancellationError() }
@@ -152,10 +163,28 @@ final class Client {
         throw ChatError.expired
     }
 
+    private struct Envelope<Value: Decodable>: Decodable { let data: Value }
+
+    private func decodeResponse<Value: Decodable>(_ type: Value.Type, _ data: Data) throws -> Value {
+        let decoder = JSONDecoder()
+        if let wrapped = try? decoder.decode(Envelope<Value>.self, from: data) { return wrapped.data }
+        return try decoder.decode(type, from: data)
+    }
+
+    private let beetleURL = URL(string: "https://www.remilia.net/api/v1/me/beetle")!
+
+    func beetleStatus() async throws -> BeetleStatus {
+        let data = try await authorized(beetleURL)
+        return try decodeResponse(BeetleStatus.self, data)
+    }
+
+    func beetleAction(_ action: BeetleAction) async throws -> BeetleResult {
+        let data = try await authorized(beetleURL.appending(path: "actions/" + action.rawValue), body: [:])
+        return try decodeResponse(BeetleResult.self, data).checked()
+    }
+
     func page(before: String? = nil) async throws -> Page {
         let data = try await chat(before: before)
-        struct Wrapper: Decodable { let data: Page }
-        if let wrapper = try? JSONDecoder().decode(Wrapper.self, from: data) { return wrapper.data }
-        return try JSONDecoder().decode(Page.self, from: data)
+        return try decodeResponse(Page.self, data)
     }
 }

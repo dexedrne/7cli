@@ -33,6 +33,22 @@ On the Duo, message times use the space beneath the system status area. Hold a l
 
 **… → Layout** lets you try a split on a flat display. A real fold takes priority. Auto uses SwiftUI’s active division region, including its position and width. Book needs space for two columns. A narrow window falls back to the compact terminal. If the system keyboard covers the lower pane, the prompt moves beside the visible chat. Your draft and reply target stay in memory as the layout changes.
 
+## BeetleGame
+
+Open **… → BeetleGame** or tap `/cd` to see your level, XP, beetle count, inventory and live cooldown timers. Tap a ready action to run it once. Type a command and press Send for the same action. Game commands stay out of global chat. The offline preview uses sample numbers and disables actions.
+
+| Command | What it does |
+| --- | --- |
+| `/claim` | Catch a beetle |
+| `/hunt` | Run a Beetle Hunt and show what changed in your inventory |
+| `/ubc` or `/cheese` | Claim UBC cheese and show your streak when available |
+| `/junk` or `/faucet` | Use the Junk Faucet |
+| `/cd` or `/cooldowns` | Refresh cooldowns |
+| `/inv` or `/inventory` | Open the panel with your inventory below the timers |
+| `/trophy [~user]` or `/beetle [~user]` | Show a trophy shelf. Leave out the handle for your own shelf. |
+
+Hold a chat line and choose **Trophy shelf** to see that speaker’s shelf. If the preview is blocked, try the browser link. If your account lacks BeetleGame permission, sign out and sign back in to request access. After a connection failure, refresh the panel before trying an action again.
+
 ## Commands
 
 Tap the magnifying glass or the `/find` shortcut to search by text or handle without changing your draft. Hold a match and choose **Show in chat** to read it in context. Use **Search older** to include an earlier page. While you read older messages, the down arrow counts new lines that match your search and mutes.
@@ -57,14 +73,14 @@ If you tap a shortcut like `/roll`, `/flip` or `/react` while writing, the promp
 
 Mutes are stored locally per account. If sign-in expires, signing back into the same account restores the unsent draft and reply while the app stays open. After a break, chat checks up to three extra pages for missed messages. Use `/older` for earlier pages.
 
-Presence defaults to off. Chat reads and posts go to RemiliaNET. The app sends recent handles to 777 to look up game tags. Turning on presence also reports activity and reactions to 777. Sign-out clears the local token and requests revocation. The app only refreshes chat in the foreground. Desktop game commands, file uploads and background notifications are outside this build.
+Presence defaults to off. Chat reads and posts go to RemiliaNET. The app sends recent handles to 777 to look up game tags. Turning on presence also reports activity and reactions to 777. Sign-out clears the local token and requests revocation. The app only refreshes chat in the foreground. File uploads and background notifications are outside this build.
 
 ## Verify on a Mac
 
 Run in this directory with the Xcode toolchain selected.
 
 ```sh
-swiftc -swift-version 6 -parse-as-library SevenDuo/Models.swift SevenDuo/Client.swift SevenDuo/Session.swift Tests/Contracts.swift -o /tmp/7cli-check
+swiftc -swift-version 6 -parse-as-library SevenDuo/Models.swift SevenDuo/Beetle.swift SevenDuo/Client.swift SevenDuo/Session.swift Tests/Contracts.swift -o /tmp/7cli-check
 /tmp/7cli-check
 xcodebuild -project SevenDuo.xcodeproj -scheme SevenDuo -configuration Debug -destination 'generic/platform=iOS Simulator' build
 ```
