@@ -63,6 +63,12 @@ final class Session {
     private var mine = Set<String>()
     private var fetching = false
     private var nextTags = Date.distantPast
+    private var tagsFetched = Date.distantPast
+
+    func invites(_ handle: String) -> [Tag] {
+        guard Date.now.timeIntervalSince(tagsFetched) < 150 else { return [] }
+        return tags[handle, default: []]
+    }
 
     init(client: Client = Client(), restore: Bool = true) {
         self.client = client
@@ -219,9 +225,13 @@ final class Session {
                 if !handles.isEmpty {
                     nextTags = Date.now.addingTimeInterval(60)
                     tagLookup = Task {
-                        guard let data = try? await client.hub("api/where", ["handles": Array(handles)]),
-                              let locations = try? JSONDecoder().decode(Locations.self, from: data),
-                              !Task.isCancelled, id == accountID else { return }
+                        let data = try? await client.hub("api/where", ["handles": Array(handles)])
+                        guard !Task.isCancelled, id == accountID else { return }
+                        guard let data, let locations = try? JSONDecoder().decode(Locations.self, from: data) else {
+                            tagsFetched = .distantPast
+                            return
+                        }
+                        tagsFetched = .now
                         tags = locations.where
                     }
                 }

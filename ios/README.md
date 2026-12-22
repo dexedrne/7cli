@@ -63,7 +63,7 @@ Tap a message to reply. Hold to copy, react or mute the sender. The green handle
 | `/mute ~name` or `/unmute ~name` | Hide or restore a speaker on this phone. Open `/muted` to see and undo mutes. |
 | `//help` | Send the literal text `/help` |
 | `/find words` | Filter loaded messages. Run `/find` alone to clear. Without an explicit target, replies and reactions use matching messages. |
-| `/who` | Recent speakers with their live 777 tags |
+| `/who` | Recent speakers with live 777 tags and Join links when available. You can also long-press a message to join. |
 | `/older` | Fetch the previous page when available |
 | `/presence on` or `/presence off` | Opt into or leave the public 7CLI tag and active count on 777 |
 | `/roll [max]`, `/flip`, `/shrug [text]` | Send a roll, coin flip or shrug |

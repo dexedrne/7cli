@@ -6,12 +6,23 @@ import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
-import { HubClient } from '../lib/hub.mjs';
+import { HubClient, joinURL } from '../lib/hub.mjs';
 import { RChat } from '../lib/rchat.mjs';
 import { clearSession, loadSession, saveSession } from '../lib/session.mjs';
 import { browserCommand, renderImage, shortMediaLabel, allowedMediaUrl, firstUrlIn, mediaOf } from '../lib/media.mjs';
 import { avoidedStats, evaluate, exportFilters, importFilters, loadPrefs, noteAvoided, savePrefs } from '../lib/filter.mjs';
 import { appendLog, checkUpdate, cmpSemver } from '../lib/extras.mjs';
+
+it('offers Join only for available rooms on the game origin', () => {
+  const url = 'https://game.test/lobby';
+  assert.equal(joinURL({ url, join: '?room=4NHVM', party: [1, 2] }), url + '?room=4NHVM');
+  assert.equal(joinURL({ url, join: 'https://game.test/a' }), 'https://game.test/a');
+  assert.equal(joinURL({ url, join: '/a', party: [2, 2] }), null);
+  for (const join of [undefined, '', '//bad.test', 'https://game.test.evil/', 'https://a@game.test',
+    'http://game.test', 'https://game.test:8443', 'javascript:alert(1)', '/\x1b', '\\bad.test']) {
+    assert.equal(joinURL({ url, join }), null);
+  }
+});
 
 function listen(handler) {
   return new Promise((resolve) => {

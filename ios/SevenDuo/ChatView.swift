@@ -274,6 +274,7 @@ struct ChatView: View {
             if !session.query.isEmpty {
                 Button("Show in chat", systemImage: "text.alignleft") { reveal(message.id) }
             }
+            invites(message.handle)
             Button("Reply", systemImage: "arrowshape.turn.up.left") { session.reply = message }
             if message.handle != session.handle?.lowercased() {
                 Button("Mute ~\(message.handle)", systemImage: "speaker.slash") { session.setMuted(message.handle, true) }
@@ -375,6 +376,16 @@ struct ChatView: View {
         }
     }
 
+    private func invites(_ handle: String) -> some View {
+        ForEach(session.invites(handle), id: \.self) { game in
+            if let url = game.joinURL {
+                Link("Join \(game.tag ?? url.host ?? "game")", destination: url)
+                    .frame(minHeight: 44)
+                    .accessibilityHint("Opens \(url.host ?? "the game") for \(handle)")
+            }
+        }
+    }
+
     private var roster: some View {
         let speakers = Set(session.visibleMessages.map(\.handle)).sorted()
         return ScrollView {
@@ -394,6 +405,7 @@ struct ChatView: View {
                             Image(systemName: "arrowshape.turn.up.left").foregroundStyle(Ink.dim)
                         }.frame(minHeight: 44).contentShape(Rectangle())
                     }.accessibilityLabel("Reply to \(handle)")
+                    invites(handle)
                 }
             }.font(.system(.subheadline, design: .monospaced)).padding(.horizontal, 14)
         }

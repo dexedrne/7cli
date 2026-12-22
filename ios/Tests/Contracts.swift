@@ -65,6 +65,20 @@ private final class Mock: URLProtocol, @unchecked Sendable {
 
 @main struct Contracts {
     @MainActor static func main() async throws {
+        let payload = #"{"where":{"alice":[{"tag":"RADZ","url":"https://game.test/","join":"?room=4NHVM","party":[1,2]},{"tag":"777"}]}}"#
+        let games = try JSONDecoder().decode(Locations.self, from: Data(payload.utf8)).where["alice"]!
+        var invite = games[0]
+        precondition(invite.joinURL?.absoluteString == "https://game.test/?room=4NHVM" && games[1].joinURL == nil)
+        invite.party = [2, 2]
+        precondition(invite.joinURL == nil)
+        invite.party = nil
+        invite.join = "https://game.test/play"
+        precondition(invite.joinURL?.path == "/play")
+        for bad in ["", "//bad.test", "https://game.test.evil/", "https://a@game.test", "http://game.test",
+                    "https://game.test:8443", "javascript:alert(1)", "/\n", "\\bad.test"] {
+            invite.join = bad
+            precondition(invite.joinURL == nil)
+        }
         let screen = CGSize(width: 626, height: 890)
         let flex = Panels(screen, division: CGRect(x: 0, y: 425, width: 626, height: 40), preference: .auto)
         precondition(flex.mode == .flex && flex.first.height == 425 && flex.second.height == 425)

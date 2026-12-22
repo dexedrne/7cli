@@ -34,6 +34,21 @@ struct Grant: Decodable {
 struct Tag: Decodable, Hashable {
     let tag: String?
     let colour: String?
+    var url: String? = nil
+    var join: String? = nil
+    var party: [Int]? = nil
+
+    var joinURL: URL? {
+        if let party, party.count == 2, party[0] >= party[1] { return nil }
+        guard let url, let base = URL(string: url), base.scheme?.lowercased() == "https",
+              let host = base.host, !host.isEmpty, base.user == nil, base.password == nil,
+              let join, !join.isEmpty, !join.hasPrefix("//"), !join.contains("\\"),
+              join.rangeOfCharacter(from: .whitespacesAndNewlines.union(.controlCharacters)) == nil,
+              let link = URL(string: join, relativeTo: base)?.absoluteURL,
+              link.scheme?.lowercased() == "https", link.host?.lowercased() == host.lowercased(),
+              (link.port ?? 443) == (base.port ?? 443), link.user == nil, link.password == nil else { return nil }
+        return link
+    }
 }
 
 struct Locations: Decodable {

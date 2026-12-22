@@ -4,7 +4,7 @@ import { homedir } from 'node:os';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import { RChat, EMOJI } from '../lib/rchat.mjs';
-import { HubClient } from '../lib/hub.mjs';
+import { HubClient, joinURL } from '../lib/hub.mjs';
 import { clearSession, loadSession, saveSession, sessionPath } from '../lib/session.mjs';
 import { browserCommand, firstUrlIn, mediaOf, osc8, renderImage, shortMediaLabel } from '../lib/media.mjs';
 import { MODES, avoidedStats, evaluate, exportFilters, importFilters, loadPrefs, noteAvoided, prefsPath, savePrefs } from '../lib/filter.mjs';
@@ -60,6 +60,13 @@ function hexBadge(tag, hex, url) {
     : `\x1b[1;38;2;${parseInt(hex.slice(1, 3), 16)};${parseInt(hex.slice(3, 5), 16)};${parseInt(hex.slice(5, 7), 16)}m${label}\x1b[0m`;
   const safe = safeHttpUrl(url);
   return safe ? osc8(safe, styled, NO_COLOR) : styled;
+}
+
+function gameLinks(game) {
+  const badge = hexBadge(game.tag, game.colour, game.url);
+  const link = joinURL(game);
+  if (!link) return badge;
+  return badge + ' ' + (NO_COLOR ? 'Join ' + link : osc8(link, cyan('Join')));
 }
 
 function wrapText(text, firstWidth, width) {
@@ -447,6 +454,7 @@ async function main() {
       if (Array.isArray(list) && list.length) tagsByHandle.set(h, list.filter(tag => tag?.tag));
       else tagsByHandle.delete(h);
     }
+    return handles;
   }
 
   const chat = RChat.create({
@@ -613,13 +621,13 @@ async function main() {
         '  /view [~user] | /open  Preview latest image inline or open in browser',
         '  /images [on|off]       Toggle auto-previewing incoming images',
         '  /find <text>           Search loaded messages',
-        '  /u <handle>            Show profile links and live tags',
+        '  /u <handle>            Show profile and game Join links',
         '  /poke <handle>         Poke someone on remilia.net',
         '  /friend | /accept <u>  Send or accept a friend request',
         '  /trophy [handle]       View BeetleGame trophy shelf (alias: /beetle)',
         '  /claim | /hunt         Claim Beetle | Beetle Hunt',
         '  /ubc | /junk | /cd     Claim UBC cheese | Junk Faucet | show cooldowns',
-        '  /older | /who          Load older messages | show live game tags',
+        '  /older | /who          Load older messages | show tags and Join links',
         '  /roll [max] | /flip | /shrug [text]',
         '  //text                 Send a literal /text',
         '',
@@ -652,10 +660,10 @@ async function main() {
       return;
     }
     if (text === '/who') {
-      await refreshTags();
-      const active = [...tagsByHandle.entries()].filter(([, list]) => list.length);
+      const handles = await refreshTags();
+      const active = (handles || []).filter(h => tagsByHandle.get(h)?.length);
       if (!active.length) writeLine(dim('  No live tags for recent chatters right now.'));
-      else writeLine(active.map(([h, list]) => `  ${nameColor(h, h === session.handle)} ${list.map((p) => hexBadge(p.tag, p.colour, p.url)).join(' ')}`).join('\n'));
+      else writeLine(active.map(h => `  ${nameColor(h, h === session.handle)} ${tagsByHandle.get(h).map(gameLinks).join(' ')}`).join('\n'));
       return;
     }
     if (text === '/presence' || text === '/presence on' || text === '/presence off') {
@@ -697,7 +705,7 @@ async function main() {
       const h = uM[1].toLowerCase();
       const r = await hub.where([h]);
       const live = r.ok && Array.isArray(r.data?.where?.[h]) ? r.data.where[h] : [];
-      const badges = live.map((p) => hexBadge(p.tag, p.colour, p.url)).join(' ');
+      const badges = live.filter(p => p?.tag).map(gameLinks).join(' ');
       const hubLink = `${HUB_URL.replace(/\/$/, '')}/u/${encodeURIComponent(h)}`;
       const rnLink = `${SITE_URL}/~${encodeURIComponent(h)}`;
       writeLine(`  ${nameColor(h, h === session.handle)} ${badges || dim('(offline)')}\n  ${dim('777:')} ${osc8(hubLink, cyan(hubLink), NO_COLOR)}\n  ${dim('rn: ')} ${osc8(rnLink, cyan(rnLink), NO_COLOR)}`);

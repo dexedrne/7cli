@@ -62,9 +62,9 @@ The initial history loads without replaying alerts or writing old lines to the c
 | `/open [~user]` | Open latest image or link in your browser |
 | `/images [on\|off]` | Toggle auto-previewing incoming images |
 | `/older` | Load older messages |
-| `/who` | Show live game tags for recent chatters |
+| `/who` | Show live game tags and available Join links for recent chatters |
 | `/find <text>` | Search loaded chat with filters applied |
-| `/u <handle>` | Show profile links and live tags |
+| `/u <handle>` | Show profile links, live tags and available Join links |
 | `/poke <handle>` | Poke someone on remilia.net |
 | `/friend <handle>` / `/accept <handle>` | Send or accept a friend request |
 | `/trophy [handle]` | View BeetleGame trophy shelf inline (`/beetle` works too) |
