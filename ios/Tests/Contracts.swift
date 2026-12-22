@@ -6,10 +6,12 @@ private final class Mock: URLProtocol, @unchecked Sendable {
     struct Exchange {
         let path: String
         let auth: String?
+        let hold: Bool
         let status: Int
         let json: String
         let body: [String: Any]?
-        init(_ path: String, _ auth: String?, _ json: String, _ status: Int = 200, body: [String: Any]? = nil) {
+        init(_ path: String, _ auth: String?, _ json: String, _ status: Int = 200, hold: Bool = false, body: [String: Any]? = nil) {
+            self.hold = hold
             self.path = path
             self.auth = auth
             self.json = json
@@ -20,6 +22,13 @@ private final class Mock: URLProtocol, @unchecked Sendable {
     final class Queue: @unchecked Sendable {
         let lock = NSLock()
         private var items = [Exchange]()
+        private var pending: (() -> Void)?
+        var held: Bool { lock.withLock { pending != nil } }
+        func hold(_ finish: @escaping () -> Void) { lock.withLock { pending = finish } }
+        func release() {
+            let finish = lock.withLock { let f = pending; pending = nil; return f }
+            finish!()
+        }
         func add(_ batch: [Exchange]) { lock.withLock { items += batch } }
         func pop() -> Exchange { lock.withLock { items.removeFirst() } }
         func check() { lock.withLock { precondition(items.isEmpty) } }
@@ -40,7 +49,11 @@ private final class Mock: URLProtocol, @unchecked Sendable {
             let actual = try! JSONSerialization.jsonObject(with: input) as! NSDictionary
             precondition(actual.isEqual(to: body))
         } else { precondition(request.httpMethod == "GET") }
-        client!.urlProtocol(self, didReceive: HTTPURLResponse(url: url, statusCode: e.status,
+        if e.hold { Mock.responses.hold { self.respond(e) } }
+        else { respond(e) }
+    }
+    private func respond(_ e: Exchange) {
+        client!.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: e.status,
             httpVersion: nil, headerFields: nil)!, cacheStoragePolicy: .notAllowed)
         client!.urlProtocol(self, didLoad: Data(e.json.utf8))
         client!.urlProtocolDidFinishLoading(self)
@@ -95,6 +108,7 @@ private final class Mock: URLProtocol, @unchecked Sendable {
         s.draft = "/mute ~Ribbon"
         await s.submit()
         precondition(s.reply == nil && s.muted == ["ribbon"] && !s.visibleMessages.contains { $0.handle == "ribbon" })
+        precondition(s.visibleMessage("15") == nil)
         s.draft = "/r"
         await s.submit()
         precondition(s.reply?.id == "14")
@@ -117,6 +131,8 @@ private final class Mock: URLProtocol, @unchecked Sendable {
         let messages = "/api/v1/global-chat/messages"
         let page = messages + "?limit=50"
         let sample = #"{"data":{"messages":[{"id":"10","author":{"handle":"Test"},"text":"hi","created_at":"2026-12-21T01:23:42.238Z"},{"id":9}],"next_cursor":9,"has_more":true}}"#
+        let target = #"{"messages":[{"id":10,"text":"hi","reactions":[{"emoji":"🔥","count":1,"is_reacted":false}]}]}"#
+        let reacted = #"{"messages":[{"id":10,"text":"edited","reactions":[{"emoji":"🔥","count":2,"is_reacted":true}]}]}"#
         q.add([
             .init("/cli/start", nil, #"{"code":"ABC&DEF","secret":"mock","expiresIn":300}"#, body: [:]),
             .init("/cli/poll", nil, "{}", 503, body: ["code":"ABC&DEF","secret":"mock"]),
@@ -127,10 +143,11 @@ private final class Mock: URLProtocol, @unchecked Sendable {
             .init("/cli/token", "rotated", #"{"token":"two"}"#, body: ["silent":true]),
             .init(page, "two", sample),
             .init(page+"&before=9", "two", #"{"messages":[{"id":8},{"id":"9"}],"has_more":false}"#),
+            .init(page, "two", sample, hold: true),
             .init(messages, "two", "{}", body: ["text":"hi!", "reply_to_id":"10"]),
-            .init(page, "two", sample),
+            .init(page, "two", target),
             .init(messages+"/10/reactions", "two", "{}", body: ["is_reacted":true,"emoji":"🔥"]),
-            .init(page, "two", sample),
+            .init(page, "two", reacted),
             .init(messages+"/10/reactions", "two", "{}", body: ["is_reacted":false,"emoji":"🔥"]),
             .init(page, "two", sample),
             .init(messages, "two", "{}", 429, body: ["text":"keep this"]),
@@ -147,16 +164,26 @@ private final class Mock: URLProtocol, @unchecked Sendable {
         precondition(s.messages.map(\.id) == ["9","10"] && s.messages.last?.date != nil)
         await s.refresh(older: true)
         precondition(s.messages.map(\.id) == ["8","9","10"] && s.cursor == nil)
+        let poll = Task { await s.refresh() }
+        for _ in 0..<200 where !q.held { try await Task.sleep(for: .milliseconds(10)) }
+        precondition(q.held)
         s.reply = s.messages.first
         s.draft = "/r ~test hi!"
         await s.submit()
         precondition(s.draft.isEmpty && s.error == nil && s.reply == nil)
+        q.release()
+        await poll.value
+        let original = s.messages.last!
+        precondition(original.reactions.first?.count == 1, "Missed the post-send refresh")
+        s.reply = original
         s.draft = "/react 5"
         await s.submit()
         precondition(s.draft.isEmpty && s.error == nil)
+        precondition(s.reply?.text == "edited" && s.reacted("🔥", to: original), "Stale selected reply")
         s.draft = "/react 5"
         await s.submit()
         precondition(s.draft.isEmpty && s.error == nil)
+        s.reply = nil
         s.draft = "/unsupported"
         await s.submit()
         precondition(s.error != nil && !s.draft.isEmpty)
@@ -192,6 +219,19 @@ private final class Mock: URLProtocol, @unchecked Sendable {
         s.login = login
         await s.poll(login)
         precondition(s.handle == "tester" && s.draft == "unsent" && s.reply?.id == "502")
+        q.check()
+        q.add([
+            .init("/cli/token", "again", #"{"token":"four"}"#, body: ["silent":true]),
+            .init(page, "four", #"{"messages":[{"id":502,"author":{"handle":"test"}}]}"#),
+            .init("/api/where", nil, #"{"where":{}}"#, hold: true, body: ["handles":["test"]]),
+            .init(page, "four", #"{"messages":[{"id":503},{"id":502}]}"#)
+        ])
+        let live = Task { await s.follow() }
+        for _ in 0..<120 where s.messages.last?.id != "503" { try await Task.sleep(for: .milliseconds(50)) }
+        precondition(q.held && s.messages.last?.id == "503", "Tags blocked chat")
+        q.release()
+        live.cancel()
+        await live.value
         q.check()
         print("PASS · layouts, preview, mute, drafts, sign-in retry, token rotation, 401, gap recovery, history, replies, reactions and logout")
     }

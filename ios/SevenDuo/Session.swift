@@ -10,11 +10,24 @@ final class Session {
     private var interruptedDraft: (user: String, text: String, target: Message?)?
     private var historyLimit = 500
     private var pendingOlder = false
+    private var pendingRefresh = false
     var login: Login?
     var starting = false
     var demo = false
     var sharing = false
-    var messages: [Message] = []
+    private var byID: [String: Message] = [:]
+    private(set) var messages: [Message] = [] {
+        didSet {
+            byID = Dictionary(uniqueKeysWithValues: messages.map { ($0.id, $0) })
+            if let selected = reply, let current = byID[selected.id], selected != current { reply = current }
+        }
+    }
+
+    func visibleMessage(_ id: String) -> Message? {
+        guard let message = byID[id], !muted.contains(message.handle) else { return nil }
+        return message
+    }
+
     var tags: [String: [Tag]] = [:]
     var error: String?
     var status: String?
@@ -121,6 +134,7 @@ final class Session {
         mine.removeAll()
         muted.removeAll()
         pendingOlder = false
+        pendingRefresh = false
         historyLimit = 500
         tags = [:]
         error = nil
@@ -171,17 +185,21 @@ final class Session {
     func follow() async {
         guard !demo, handle != nil else { return }
         let id = accountID
+        var tagLookup: Task<Void, Never>?
+        defer { tagLookup?.cancel() }
         while !Task.isCancelled, id == accountID {
             await refresh()
             guard !Task.isCancelled, id == accountID else { return }
             if nextTags < Date.now {
-                nextTags = Date.now.addingTimeInterval(60)
                 let handles = Set(visibleMessages.suffix(100).map(\.handle))
-                if !handles.isEmpty,
-                   let data = try? await client.hub("api/where", ["handles": Array(handles)]),
-                   let locations = try? JSONDecoder().decode(Locations.self, from: data),
-                   !Task.isCancelled, id == accountID {
-                    tags = locations.where
+                if !handles.isEmpty {
+                    nextTags = Date.now.addingTimeInterval(60)
+                    tagLookup = Task {
+                        guard let data = try? await client.hub("api/where", ["handles": Array(handles)]),
+                              let locations = try? JSONDecoder().decode(Locations.self, from: data),
+                              !Task.isCancelled, id == accountID else { return }
+                        tags = locations.where
+                    }
                 }
             }
             try? await Task.sleep(for: .seconds(status == nil ? 4 : 30))
@@ -191,7 +209,7 @@ final class Session {
     func refresh(older: Bool = false) async {
         guard !demo, handle != nil else { return }
         if fetching {
-            if older { pendingOlder = true }
+            if older { pendingOlder = true } else { pendingRefresh = true }
             return
         }
         if older && cursor == nil { error = "No earlier messages available."; return }
@@ -200,7 +218,7 @@ final class Session {
         do {
             var page = try await client.page(before: older ? cursor : nil)
             var batch = page.messages
-            let known = Set(messages.map(\.id))
+            let known = byID.keys
             var gap = !older && !known.isEmpty && !batch.isEmpty && !batch.contains { known.contains($0.id) }
             // Bound automatic catch-up. Longer gaps remain reachable with /older.
             for _ in 0..<3 {
@@ -228,14 +246,17 @@ final class Session {
         }
         guard id == accountID else { return }
         fetching = false
-        if pendingOlder {
+        if pendingRefresh {
+            pendingRefresh = false
+            if !Task.isCancelled { await refresh() }
+        } else if pendingOlder {
             pendingOlder = false
             if !Task.isCancelled && !older { await refresh(older: true) }
         }
     }
 
     func reacted(_ emoji: String, to message: Message) -> Bool {
-        message.reactions.first(where: { $0.emoji == emoji })?.is_reacted ?? mine.contains(message.id + " " + emoji)
+        (byID[message.id] ?? message).reactions.first(where: { $0.emoji == emoji })?.is_reacted ?? mine.contains(message.id + " " + emoji)
     }
 
     func react(_ emoji: String, to message: Message) async {

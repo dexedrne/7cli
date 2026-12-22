@@ -177,7 +177,7 @@ struct ChatView: View {
     }
 
     private func row(_ message: Message, wide: Bool, status: StatusEdge?) -> some View {
-        let parent = message.reply.flatMap { id in session.messages.first { $0.id == id && !session.muted.contains($0.handle) } }
+        let parent = message.reply.flatMap { session.visibleMessage($0) }
         return HStack(alignment: .top, spacing: 9) {
             if status == nil && (wide || message.date != nil) {
                 Text(timestamp(message)).font(.system(.caption, design: .monospaced))
