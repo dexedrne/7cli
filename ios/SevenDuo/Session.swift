@@ -7,7 +7,16 @@ final class Session {
     var handle: String?
     private(set) var muted = Set<String>()
     var visibleMessages: [Message] { muted.isEmpty ? messages : messages.filter { !muted.contains($0.handle) } }
-    private var interruptedDraft: (user: String, text: String, target: Message?)?
+    var displayedMessages: [Message] {
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !term.isEmpty else { return visibleMessages }
+        return visibleMessages.filter {
+            $0.text.localizedCaseInsensitiveContains(term) ||
+            ("~" + $0.handle).localizedCaseInsensitiveContains(term)
+        }
+    }
+
+    private var interruptedDraft: (user: String, text: String, shortcut: String?, target: Message?)?
     private var historyLimit = 500
     private var pendingOlder = false
     private var pendingRefresh = false
@@ -31,7 +40,16 @@ final class Session {
     var tags: [String: [Tag]] = [:]
     var error: String?
     var status: String?
-    var draft = ""
+    private var messageText = ""
+    private var shortcut: String?
+    var hasParkedDraft: Bool { shortcut != nil }
+    var draft: String {
+        get { shortcut ?? messageText }
+        set {
+            if shortcut == nil { messageText = newValue }
+            else { shortcut = newValue.isEmpty ? nil : newValue }
+        }
+    }
     var reply: Message?
     var query = ""
     var showHelp = false
@@ -58,7 +76,8 @@ final class Session {
         handle = user
         muted = Set(UserDefaults.standard.stringArray(forKey: "muted." + user.lowercased()) ?? [])
         if let interruptedDraft, interruptedDraft.user == user {
-            draft = interruptedDraft.text
+            messageText = interruptedDraft.text
+            shortcut = interruptedDraft.shortcut
             reply = interruptedDraft.target
         }
         interruptedDraft = nil
@@ -127,7 +146,8 @@ final class Session {
         handle = nil
         demo = false
         sharing = false
-        draft = ""
+        shortcut = nil
+        messageText = ""
         query = ""
         reply = nil
         messages = []
@@ -172,7 +192,7 @@ final class Session {
     private func failed(_ issue: Error, polling: Bool = false) {
         if Task.isCancelled { return }
         if issue as? ChatError == .expired {
-            if let handle, !draft.isEmpty { interruptedDraft = (handle, draft, reply) }
+            if let handle, !draft.isEmpty { interruptedDraft = (handle, messageText, shortcut, reply) }
             reset()
             error = issue.localizedDescription
         } else if polling {
@@ -279,6 +299,13 @@ final class Session {
     }
 
     func insertCommand(_ command: String) {
+        guard !working else { return }
+        // Keep the message separate from shortcuts that take their own arguments.
+        if !messageText.isEmpty && !["/r", "/shrug", "//"].contains(command) {
+            shortcut = command + " "
+            return
+        }
+        shortcut = nil
         if draft.hasPrefix("/") && !draft.hasPrefix("//") {
             draft = String(draft.drop(while: { !$0.isWhitespace }).drop(while: \.isWhitespace))
         }
@@ -287,6 +314,7 @@ final class Session {
 
     func submit() async {
         let original = draft
+        let originalQuery = query
         let line = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !working, !line.isEmpty, handle != nil else { return }
         error = nil
@@ -294,7 +322,8 @@ final class Session {
         let command = parts[0].lowercased()
         var rest = parts.count > 1 ? String(parts[1]) : ""
         let selected = reply
-        var target = selected
+        let standalone = hasParkedDraft && ["/roll", "/flip"].contains(command)
+        var target = standalone ? nil : selected
         var body = line
         switch command {
         case "/help": showHelp = true
@@ -318,7 +347,7 @@ final class Session {
                     target = visibleMessages.last { $0.handle == name.lowercased() }
                     rest = args.count > 1 ? String(args[1]) : ""
                 } else if target == nil {
-                    target = visibleMessages.last { command == "/react" || $0.handle != handle?.lowercased() }
+                    target = displayedMessages.last { command == "/react" || $0.handle != handle?.lowercased() }
                 }
                 guard let target else { error = "No matching message loaded."; return }
                 if command == "/react" {
@@ -342,8 +371,8 @@ final class Session {
                 try await client.chat(body: payload)
                 guard id == accountID else { return }
                 if draft.hasPrefix(original) { draft.removeFirst(original.count) }
-                if reply?.id == selected?.id { reply = nil }
-                query = ""
+                if !standalone && reply?.id == selected?.id { reply = nil }
+                if !standalone && query == originalQuery { query = "" }
                 await refresh()
             } catch { if id == accountID { failed(error) } }
             return

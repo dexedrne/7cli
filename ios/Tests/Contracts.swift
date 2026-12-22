@@ -47,7 +47,9 @@ private final class Mock: URLProtocol, @unchecked Sendable {
             input.open()
             defer { input.close() }
             let actual = try! JSONSerialization.jsonObject(with: input) as! NSDictionary
-            precondition(actual.isEqual(to: body))
+            if let choices = body["text"] as? [String] {
+                precondition(actual.count == 1 && choices.contains(actual["text"] as? String ?? ""))
+            } else { precondition(actual.isEqual(to: body)) }
         } else { precondition(request.httpMethod == "GET") }
         if e.hold { Mock.responses.hold { self.respond(e) } }
         else { respond(e) }
@@ -116,18 +118,43 @@ private final class Mock: URLProtocol, @unchecked Sendable {
         await s.submit()
         precondition(s.visibleMessages.count == 15)
         s.draft = "/r keep this draft"
+        s.insertCommand("/roll")
+        precondition(s.draft == "/roll ", "Shortcut swallowed the draft")
+        s.draft = ""
+        precondition(s.draft == "/r keep this draft")
         s.insertCommand("/find")
-        precondition(s.draft == "/find keep this draft")
+        precondition(s.draft == "/find ")
         let literal = try outgoingText("//help")
         precondition(literal == "/help")
         s.draft = "/find chips"
         await s.submit()
-        precondition(s.query == "chips")
+        precondition(s.query == "chips" && s.draft == "/r keep this draft")
+        s.reply = nil
+        s.draft = "/r"
+        await s.submit()
+        precondition(s.reply?.id == "14", "Reply targeted a message outside the search")
+        s.reply = nil
+        s.query = "no match here"
+        s.draft = "/react 1"
+        await s.submit()
+        precondition(s.error == "No matching message loaded." && s.draft == "/react 1")
+        s.query = " ~IRIS "
+        precondition(s.displayedMessages.map(\.id) == ["3", "8", "14"])
+        precondition(Message.newCount(in: s.displayedMessages, after: "8") == 1)
+        s.setMuted("iris", true)
+        precondition(s.displayedMessages.isEmpty && Message.newCount(in: s.displayedMessages, after: "8") == 0)
+        s.setMuted("iris", false)
+        s.query = ""
+        precondition(s.displayedMessages.count == 15)
+        precondition(Message.newCount(in: s.displayedMessages, after: "9") == 6)
+        precondition(Message.newCount(in: s.displayedMessages, after: nil) == 0)
         s.draft = "local only"
         await s.submit()
         precondition(s.error != nil && s.draft == "local only")
+        s.insertCommand("/flip")
+        precondition(s.hasParkedDraft && s.draft == "/flip ")
         await s.logout()
-        precondition(s.messages.isEmpty && saved == nil)
+        precondition(s.messages.isEmpty && saved == nil && !s.hasParkedDraft && s.draft.isEmpty)
         let messages = "/api/v1/global-chat/messages"
         let page = messages + "?limit=50"
         let sample = #"{"data":{"messages":[{"id":"10","author":{"handle":"Test"},"text":"hi","created_at":"2026-12-21T01:23:42.238Z"},{"id":9}],"next_cursor":9,"has_more":true}}"#
@@ -149,6 +176,8 @@ private final class Mock: URLProtocol, @unchecked Sendable {
             .init(messages+"/10/reactions", "two", "{}", body: ["is_reacted":true,"emoji":"🔥"]),
             .init(page, "two", reacted),
             .init(messages+"/10/reactions", "two", "{}", body: ["is_reacted":false,"emoji":"🔥"]),
+            .init(page, "two", sample),
+            .init(messages, "two", "{}", body: ["text":["rolls 1 (1-2)", "rolls 2 (1-2)"]]),
             .init(page, "two", sample),
             .init(messages, "two", "{}", 429, body: ["text":"keep this"]),
             .init(page, "two", #"{"messages":[{"id":13},{"id":14}],"has_more":true,"next_cursor":13}"#),
@@ -183,7 +212,19 @@ private final class Mock: URLProtocol, @unchecked Sendable {
         s.draft = "/react 5"
         await s.submit()
         precondition(s.draft.isEmpty && s.error == nil)
+        s.query = "hi"
+        s.draft = "finish this later"
+        s.insertCommand("/roll")
+        s.insertCommand("/flip")
+        s.draft = ""
+        precondition(s.draft == "finish this later" && s.reply?.id == "10")
+        s.insertCommand("/roll")
+        s.draft += "2"
+        await s.submit()
+        precondition(s.draft == "finish this later" && s.error == nil)
+        precondition(s.reply?.id == "10" && s.query == "hi")
         s.reply = nil
+        s.query = ""
         s.draft = "/unsupported"
         await s.submit()
         precondition(s.error != nil && !s.draft.isEmpty)
@@ -233,6 +274,6 @@ private final class Mock: URLProtocol, @unchecked Sendable {
         live.cancel()
         await live.value
         q.check()
-        print("PASS · layouts, preview, mute, drafts, sign-in retry, token rotation, 401, gap recovery, history, replies, reactions and logout")
+        print("PASS · layouts, preview, search, unread count, mute, shortcut drafts, sign-in retry, token rotation, 401, gap recovery, history, replies, reactions and logout")
     }
 }

@@ -5,6 +5,9 @@ struct ChatView: View {
     let edge: StatusEdge?
     @AppStorage("layout") private var preference = Mode.auto
     @State private var bottom = true
+    @State private var lastSeenID: String?
+    @State private var openingSearch = false
+    @FocusState private var searching: Bool
     @State private var terminalControlsHeight: CGFloat = 57
     @State private var focusedMessage: String?
     @FocusState private var typing: Bool
@@ -13,17 +16,20 @@ struct ChatView: View {
         GeometryReader { proxy in
             let panes = layout(proxy)
             let terminal = panes.mode == .terminal
+            let matches = session.displayedMessages
             let controls = terminal ? panes.first : panes.second
             ZStack(alignment: .topLeading) {
                 VStack(spacing: 0) {
-                    toolbar(panes.mode, width: panes.first.width)
-                        .padding(edge?.leading == true ? .leading : .trailing, edge?.width ?? 0)
-                        .background(Ink.bar)
-                    if !session.query.isEmpty {
-                        Button("×  /find \(session.query)") { session.query = "" }
-                            .lineLimit(1).padding(10)
+                    Group {
+                        if openingSearch || searching || !session.query.isEmpty {
+                            searchBar(count: matches.count)
+                        } else {
+                            toolbar(panes.mode, width: panes.first.width)
+                        }
                     }
-                    history(wide: panes.first.width >= 545, status: panes.mode == .terminal ? edge : nil)
+                    .padding(edge?.leading == true ? .leading : .trailing, edge?.width ?? 0)
+                    .background(Ink.bar)
+                    history(matches, wide: panes.first.width >= 545, status: terminal ? edge : nil)
                     if terminal { Color.clear.frame(height: terminalControlsHeight) }
                 }
                 .frame(width: panes.first.width, height: panes.first.height)
@@ -35,7 +41,7 @@ struct ChatView: View {
                     if panes.mode == .book && controls.height >= 188 {
                         TitleBar(label: "/who")
                         roster
-                        if panes.second.height > 430, let target = session.reply ?? session.visibleMessages.last {
+                        if panes.second.height > 430, let target = session.reply ?? matches.last {
                             VStack(alignment: .leading, spacing: 9) {
                                 Text(session.reply == nil ? "latest" : "replying to").foregroundStyle(Ink.dim)
                                 speaker(target.handle) + Text(": ") + Text(verbatim: target.text)
@@ -52,7 +58,7 @@ struct ChatView: View {
                         shortcuts
                     }
                     composer
-                    if panes.mode == .flex && controls.height > 292 && !typing {
+                    if panes.mode == .flex && controls.height > 292 && !typing && !searching {
                         Keypad(session: session).padding(.horizontal, 7).padding(.vertical, 5)
                     }
                 }
@@ -94,10 +100,13 @@ struct ChatView: View {
     private func toolbar(_ mode: Mode, width: CGFloat) -> some View {
         HStack(spacing: 8) {
             Text("7CLI").bold()
-            if width > 325 { Text("/global").foregroundStyle(Ink.dim) }
+            if width > 370 { Text("/global").foregroundStyle(Ink.dim) }
             Spacer()
             Text(session.demo ? "[preview]" : (session.status == nil ? "[\(mode.rawValue.lowercased())]" : "[retrying]"))
                 .foregroundStyle(session.demo || session.status != nil ? Ink.pink : Ink.green)
+            Button { openingSearch = true } label: {
+                Image(systemName: "magnifyingglass").frame(width: 44, height: 44)
+            }.accessibilityLabel("Search loaded chat")
             Menu {
                 Button("Commands", systemImage: "terminal") { session.showHelp = true }
                 Button("Recent speakers", systemImage: "person.2") { session.showWho = true }
@@ -119,50 +128,77 @@ struct ChatView: View {
         .padding(.leading, 14).padding(.trailing, 3).background(Ink.bar)
     }
 
-    private var filtered: [Message] {
-        if session.query.isEmpty { return session.visibleMessages }
-        return session.visibleMessages.filter {
-            $0.text.localizedCaseInsensitiveContains(session.query) ||
-            ("~" + $0.handle).localizedCaseInsensitiveContains(session.query)
+    private func searchBar(count: Int) -> some View {
+        HStack(spacing: 8) {
+            Text("/find").foregroundStyle(Ink.green)
+            TextField("text or ~user", text: $session.query)
+                .autocorrectionDisabled().textInputAutocapitalization(.never)
+                .focused($searching).submitLabel(.search)
+                .onSubmit { searching = false }
+                .onAppear {
+                    if openingSearch { searching = true; openingSearch = false }
+                }
+            Text("\(count)").foregroundStyle(Ink.dim).accessibilityLabel("\(count) matches")
+            Button { searching = false; session.query = "" } label: {
+                Image(systemName: "xmark").frame(width: 44, height: 44)
+            }.accessibilityLabel("Close search")
         }
+        .font(.system(.subheadline, design: .monospaced))
+        .padding(.leading, 14).padding(.trailing, 3)
     }
 
-    private func history(wide: Bool, status: StatusEdge?) -> some View {
+    private func history(_ filtered: [Message], wide: Bool, status: StatusEdge?) -> some View {
         ScrollViewReader { scroll in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     if session.cursor != nil {
-                        Button("↑ /older") { Task { await session.refresh(older: true) } }.padding(12)
+                        Button(session.query.isEmpty ? "↑ /older" : "↑ Search older") { Task { await session.refresh(older: true) } }.padding(12)
                     }
                     if filtered.isEmpty {
-                        Text(session.query.isEmpty ? "waiting for chat…" : "no matches")
+                        Text(session.query.isEmpty ? "waiting for chat…" : "no matches in loaded chat")
                             .foregroundStyle(Ink.dim).padding()
                     }
                     ForEach(filtered) { message in
                         row(message, wide: wide, status: status)
                     }
                     Color.clear.frame(height: 4).id("end")
-                        .onScrollVisibilityChange(threshold: 0.1) { bottom = $0 }
                 }.padding(.vertical, 8)
             }
-            .defaultScrollAnchor(.bottom)
+            .defaultScrollAnchor(.bottom, for: .initialOffset)
+            .defaultScrollAnchor(.bottom, for: .alignment)
+            .onScrollGeometryChange(for: Bool.self) { geometry in
+                geometry.visibleRect.maxY >= geometry.contentSize.height - 12
+            } action: { _, atEnd in
+                if bottom && !atEnd { lastSeenID = session.messages.last?.id }
+                bottom = atEnd
+            }
             .onScrollGeometryChange(for: CGSize.self) { $0.containerSize } action: { _, _ in
-                if bottom { scroll.scrollTo("end", anchor: .bottom) }
+                if bottom && focusedMessage == nil { scroll.scrollTo("end", anchor: .bottom) }
             }
-            .onChange(of: session.visibleMessages.last?.id) { old, _ in
-                if bottom || old == nil { scroll.scrollTo("end", anchor: .bottom) }
+            .onChange(of: filtered.last?.id) { old, _ in
+                if focusedMessage == nil && (bottom || old == nil) { scroll.scrollTo("end", anchor: .bottom) }
             }
-            .onChange(of: focusedMessage) { _, id in
-                if let id { scroll.scrollTo(id, anchor: .center); focusedMessage = nil }
+            .task(id: focusedMessage) {
+                guard let id = focusedMessage else { return }
+                scroll.scrollTo(id, anchor: .center)
+                try? await Task.sleep(for: .seconds(1.5))
+                if !Task.isCancelled { focusedMessage = nil }
             }
             .overlay(alignment: .bottomTrailing) {
                 if !bottom {
-                    Button("↓ latest") { scroll.scrollTo("end", anchor: .bottom) }
+                    let count = Message.newCount(in: filtered, after: lastSeenID)
+                    Button(count > 0 ? "↓ \(count) new" : "↓ latest") { scroll.scrollTo("end", anchor: .bottom) }
                         .font(.system(.caption, design: .monospaced)).padding(10).background(Ink.bar).padding(6)
                 }
             }
             .scrollDismissesKeyboard(.interactively)
         }
+    }
+
+    private func reveal(_ id: String) {
+        searching = false
+        session.query = ""
+        focusedMessage = id
     }
 
     private func speaker(_ handle: String) -> Text {
@@ -190,8 +226,7 @@ struct ChatView: View {
                 .fixedSize(horizontal: false, vertical: true)
                 if let id = message.reply {
                     Button(parent.map { "↩ ~\($0.handle)  \($0.text)" } ?? "↩ #\(id)") {
-                        session.query = ""
-                        focusedMessage = id
+                        reveal(id)
                     }.disabled(parent == nil).lineLimit(1).foregroundStyle(Ink.dim).font(.caption.monospaced())
                 }
                 ForEach(message.media.compactMap(\.link), id: \.self) { url in
@@ -229,11 +264,14 @@ struct ChatView: View {
         }
         .padding(.vertical, wide ? 9 : 7)
         .font(.system(.subheadline, design: .monospaced))
-        .background(session.reply?.id == message.id ? Ink.bar : Ink.bg)
+        .background(focusedMessage == message.id ? Ink.green.opacity(0.18) : session.reply?.id == message.id ? Ink.bar : Ink.bg)
         .contentShape(Rectangle())
         .onTapGesture { session.reply = message }
         .contextMenu {
             if status != nil { Text(timestamp(message)) }
+            if !session.query.isEmpty {
+                Button("Show in chat", systemImage: "text.alignleft") { reveal(message.id) }
+            }
             Button("Reply", systemImage: "arrowshape.turn.up.left") { session.reply = message }
             if message.handle != session.handle?.lowercased() {
                 Button("Mute ~\(message.handle)", systemImage: "speaker.slash") { session.setMuted(message.handle, true) }
@@ -263,7 +301,10 @@ struct ChatView: View {
                         .foregroundStyle(Ink.pink).font(.footnote.monospaced()).lineLimit(2).padding(7)
                 }
             }
-            if let target = session.reply {
+            if session.hasParkedDraft {
+                Button("↩ Return to draft") { session.draft = "" }
+                    .font(.footnote.monospaced()).padding(7).disabled(session.working)
+            } else if let target = session.reply {
                 Button("↩ ~\(target.handle)  \(target.text)  ×") { session.reply = nil }
                     .lineLimit(1).font(.footnote.monospaced()).padding(7)
             }
@@ -319,6 +360,8 @@ struct ChatView: View {
     private func choose(_ command: String) {
         session.showHelp = false
         switch command {
+        case "/find":
+            if session.query.isEmpty { openingSearch = true } else { searching = true }
         case "/who": session.showWho = true
         case "/help": session.showHelp = true
         case "/older": Task { await session.refresh(older: true) }

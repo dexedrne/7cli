@@ -108,6 +108,11 @@ struct Message: Decodable, Identifiable, Equatable {
         (lhs.count, lhs) < (rhs.count, rhs)
     }
 
+    static func newCount(in messages: [Message], after id: String?) -> Int {
+        guard let id else { return 0 }
+        return messages.reversed().prefix { ordered(id, $0.id) }.count
+    }
+
     static func merged(_ old: [Message], with page: [Message], history: Bool = false) -> [Message] {
         var byID = Dictionary(old.map { ($0.id, $0) }, uniquingKeysWith: { _, last in last })
         // Remove deleted messages only inside the server's most recent window.

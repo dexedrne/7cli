@@ -35,6 +35,8 @@ On the Duo, message times use the space beneath the system status area. Hold a l
 
 ## Commands
 
+Tap the magnifying glass or the `/find` shortcut to search by text or handle without changing your draft. Hold a match and choose **Show in chat** to read it in context. Use **Search older** to include an earlier page. While you read older messages, the down arrow counts new lines that match your search and mutes.
+
 Tap a message to reply. Hold to copy, react or mute the sender. The green handle opens the command list. The ellipsis menu also controls layout, public presence and sign-out.
 
 | Input | Result |
@@ -44,12 +46,14 @@ Tap a message to reply. Hold to copy, react or mute the sender. The green handle
 | `/react [~name] 1–5` | Toggle 😹 🤍 👍 😮 🔥 in that order |
 | `/mute ~name` or `/unmute ~name` | Hide or restore a speaker on this phone. Open `/muted` to see and undo mutes. |
 | `//help` | Send the literal text `/help` |
-| `/find words` | Filter loaded messages. Run `/find` alone to clear. |
+| `/find words` | Filter loaded messages. Run `/find` alone to clear. Without an explicit target, replies and reactions use matching messages. |
 | `/who` | Recent speakers with their live 777 tags |
 | `/older` | Fetch the previous page when available |
 | `/presence on` or `/presence off` | Opt into or leave the public 7CLI tag and active count on 777 |
 | `/roll [max]`, `/flip`, `/shrug [text]` | Send a roll, coin flip or shrug |
 | `/logout` | Confirm sign-out for this phone |
+
+If you tap a shortcut like `/roll`, `/flip` or `/react` while writing, the prompt keeps your draft in memory. Finish the command or tap **Return to draft** to get it back. Closing the app completely can discard unsent text.
 
 Mutes are stored locally per account. If sign-in expires, signing back into the same account restores the unsent draft and reply while the app stays open. After a break, chat checks up to three extra pages for missed messages. Use `/older` for earlier pages.
 
