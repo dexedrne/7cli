@@ -345,10 +345,8 @@ async function main() {
     }
 
     const sameGroup = !forceHeader && !f.filtered && lastSpeaker === handle && ts - lastSpeakerAt >= 0 && ts - lastSpeakerAt < 5 * 60_000;
-    if (!forceHeader) {
-      lastSpeaker = f.filtered && f.mode === 'bible' ? null : handle;
-      lastSpeakerAt = ts;
-    }
+    lastSpeaker = forceHeader || (f.filtered && f.mode === 'bible') ? null : handle;
+    lastSpeakerAt = ts;
 
     const ping = !f.filtered && isForMe(m, handle);
     const TAG_SLOT = 7; // fits up to 5-char tag + brackets, e.g. [Layer]
@@ -431,6 +429,8 @@ async function main() {
     if (!media.length) return false;
     const img = media.find((x) => x.kind === 'image') || media[0];
     const r = await renderImage(img.thumb || img.url, { apiBase: API_URL, cols: Math.min(44, wrapWidth()), noColor: NO_COLOR });
+    const current = filterFor(m);
+    if (chat.get(m.id) !== m || current.filtered || current.hideFiles) return false;
     if (r.ok) writeLine(r.output);
     else writeLine(`${CONT_PREFIX}${dim(`preview #${n}: ${r.error}`)}`);
     return true;
@@ -444,7 +444,7 @@ async function main() {
     if (!r.ok || !r.data?.where) return;
     for (const h of handles) {
       const list = r.data.where[h];
-      if (Array.isArray(list) && list.length) tagsByHandle.set(h, list);
+      if (Array.isArray(list) && list.length) tagsByHandle.set(h, list.filter(tag => tag?.tag));
       else tagsByHandle.delete(h);
     }
   }
@@ -465,20 +465,33 @@ async function main() {
   chat.on('signin', () => showStatus('signin'));
   chat.on('status', showStatus);
 
-  chat.on('add', async (lines, older, initial) => {
+  let output = Promise.resolve();
+  let previews = Promise.resolve();
+  chat.on('add', (lines, older, initial) => {
+    output = output.then(() => printMessages(lines, older, initial))
+      .catch(() => writeLine(yellow('  Could not display or save a chat update.')));
+  });
+
+  async function printMessages(lines, older, initial) {
     const unknown = [];
     for (const m of lines) {
       const h = authorOf(m).handle;
       seenHandles.add(h);
       if (!askedHandles.has(h)) unknown.push(h);
     }
-    if (unknown.length) await refreshTags([...new Set(unknown)]);
+    if (initial) unknown.push(session.handle);
+    if (unknown.length) {
+      // Show fast badges inline. A slow tag lookup must not hold up the conversation.
+      await Promise.race([refreshTags([...new Set(unknown)]), new Promise(resolve => setTimeout(resolve, 250))]);
+    }
     if (older) {
       lastSpeaker = null;
       writeLine(dim('  ─── older messages ───'));
     }
     let avoidedDirty = false;
-    for (const m of lines) {
+    for (const line of lines) {
+      const m = chat.get(line.id);
+      if (!m) continue;
       const block = formatBlock(m);
       if (block.filtered) { noteAvoided(prefs); avoidedDirty = true; }
       if (block.text !== null) writeLine(block.text);
@@ -493,7 +506,10 @@ async function main() {
         if (notify) sendNotify(`7CLI · ~${authorOf(m).handle}`, sanitize(m.text || '[media]'));
       }
       if (autoImages && !initial && !older && block.media.length && !block.filtered) {
-        await previewMessageImages(m, block.n);
+        previews = previews.then(() => {
+          const f = filterFor(m);
+          if (autoImages && chat.get(m.id) === m && !f.filtered && !f.hideFiles) return previewMessageImages(m, block.n);
+        }).catch(() => writeLine(dim('  Preview unavailable.')));
       }
     }
     if (avoidedDirty) persistPrefs();
@@ -501,7 +517,7 @@ async function main() {
       lastSpeaker = null;
       writeLine(dim('  ─── end older ───'));
     }
-  });
+  }
 
   chat.on('change', (m) => {
     const n = numById.get(m.id);
@@ -517,7 +533,11 @@ async function main() {
 
   chat.on('remove', (id) => {
     const n = numById.get(id);
-    if (n) writeLine(dim(`  [deleted #${n}]`));
+    if (n) {
+      writeLine(dim(`  [deleted #${n}]`));
+      idByNum.delete(n);
+      numById.delete(id);
+    }
   });
 
   console.log('');
@@ -533,7 +553,6 @@ async function main() {
     });
   }
 
-  await refreshTags();
   chat.start();
   rl.prompt();
 
@@ -557,7 +576,8 @@ async function main() {
   rl.on('close', () => { void shutdown(0); });
 
   function resolveTarget(spec, pred = visible) {
-    const all = chat.all();
+    // A batch waiting for tags has not been displayed or numbered yet.
+    const all = chat.all().filter(m => numById.has(m.id));
     if (!spec) {
       for (let i = all.length - 1; i >= 0; i--) if (pred(all[i])) return all[i];
       return null;
@@ -1022,7 +1042,7 @@ async function main() {
     if (rep) {
       const target = resolveTarget(rep[1], (m) => visible(m) && (rep[1] || authorOf(m).handle !== session.handle));
       if (!target) { writeLine(yellow('  No message to reply to.')); return; }
-      const res = await chat.send(rep[2], target.id, { handle: session.handle, display_name: session.name });
+      const res = await chat.send(rep[2], target.id);
       if (!res.ok) writeLine(red(res.error || `  Send failed (${res.status || 'network'}).`));
       return;
     }
@@ -1041,7 +1061,7 @@ async function main() {
       return;
     }
 
-    const res = await chat.send(text, null, { handle: session.handle, display_name: session.name });
+    const res = await chat.send(text);
     if (!res.ok) writeLine(red(res.error || `  Send failed (${res.status || 'network'}).`));
     rl.prompt();
   });

@@ -106,7 +106,7 @@ describe('7cli', () => {
       assert.equal(seen[0].text, 'hello world');
       assert.equal(chatCalls[0].ua, '7cli/0.1');
 
-      const sent = await chat.send('hi from 7cli', null, { handle: 'alice' });
+      const sent = await chat.send('hi from 7cli');
       assert.equal(sent.ok, true);
       chat.stop();
 
@@ -137,6 +137,78 @@ describe('7cli', () => {
     chat.stop();
     assert.ok((await chat.send('//literal')).ok);
     assert.deepEqual(posts, [{ text: '/literal' }]);
+  });
+
+  it('refreshes after a send overlaps an older snapshot and keeps a bodyless reaction', async () => {
+    let release;
+    const pending = new Promise(resolve => { release = resolve; });
+    let gets = 0;
+    const chat = RChat.create({
+      token: async () => 'token', poll: 60_000,
+      fetch: async (_, options) => {
+        if (options.method === 'POST') return new Response(null, { status: 204 });
+        if (++gets === 1) await pending;
+        return Response.json({ messages: gets === 1 ? [{ id: 1 }] : [{ id: 2 }, { id: 1 }] });
+      },
+    });
+    try {
+      chat.start();
+      await chat.send('new');
+      release();
+      await chat.older();
+      assert.equal(chat.get(2)?.id, '2');
+      assert.equal(gets, 2);
+      await chat.react('2', '🔥', true);
+      assert.deepEqual(chat.get(2).reactions, [{ emoji: '🔥', count: 1, mine: true }]);
+    } finally { chat.stop(); }
+  });
+
+  it('does not let a POST receipt hide intervening messages during catch-up', async () => {
+    const range = (from, to) => Array.from({ length: to - from + 1 }, (_, i) => ({ id: to - i }));
+    const pages = [range(51, 100), range(112, 131), range(62, 111)];
+    const chat = RChat.create({
+      token: async () => 'token', poll: 60_000,
+      fetch: async (_, options) => {
+        if (options.method === 'POST') return Response.json({ message: { id: 131 } });
+        const messages = pages.shift();
+        return Response.json({ messages, has_more: messages.length === 20, next_cursor: messages.at(-1).id });
+      },
+    });
+    const seen = [];
+    chat.on('add', batch => seen.push(...batch.map(m => Number(m.id))));
+    try {
+      chat.start();
+      await chat.older();
+      await chat.send('hi');
+      await chat.older();
+      assert.deepEqual(seen.slice(50), range(101, 131).reverse().map(m => m.id));
+    } finally { chat.stop(); }
+  });
+
+  it('updates reply and media changes and forgets deleted messages at the live edge', async () => {
+    const pages = [
+      [{ id: 3 }, { id: 2, text: 'photo' }, { id: 1 }],
+      [{ id: 2, text: 'photo', reply_to_id: 1, media: [{ url: '/photo.png' }] }, { id: 1 }],
+      [],
+    ];
+    const chat = RChat.create({
+      token: async () => 'token', poll: 60_000,
+      fetch: async () => Response.json({ messages: pages.shift(), has_more: false }),
+    });
+    const removed = [];
+    chat.on('remove', id => removed.push(id));
+    try {
+      chat.start();
+      await chat.older();
+      chat.wake();
+      await chat.older();
+      assert.equal(chat.get('2').media?.[0].url, '/photo.png');
+      assert.equal(chat.get('2').reply_to_id, 1);
+      assert.deepEqual(removed, ['3']);
+      chat.wake();
+      await chat.older();
+      assert.deepEqual(chat.all(), []);
+    } finally { chat.stop(); }
   });
 
   it('fills gaps in order and keeps explicitly loaded history through the next poll', async () => {
@@ -172,18 +244,24 @@ describe('7cli', () => {
     saveSession({ cliToken: 'saved', handle: 'alice' }, session);
     savePrefs({ ...loadPrefs(prefs), lastUpdateCheck: Date.now(), muted: { hidden: { mode: 'hide' } } }, prefs);
     const posts = [];
-    let offline = true, signins = 0;
+    let offline = true, signins = 0, child;
     const server = await listen(async (req, res) => {
       if (req.url === '/cli/start') { signins++; return res.end('{}'); }
       if (req.url === '/cli/token') {
         res.statusCode = offline ? 503 : 200;
         return res.end('{"token":"access"}');
       }
-      if (req.url === '/api/where') return res.end('{"where":{}}');
+      if (req.url === '/api/where') {
+        child.stdin.write('/r too soon\n');
+        return; // Keep tags pending until teardown.
+      }
       if (req.method === 'POST') { posts.push(await readJson(req)); return res.end('{}'); }
       res.end(JSON.stringify({ messages: [
         { id: 1, text: 'hello ' + 'x'.repeat(75), author: { handle: 'bob' } },
         { id: 2, text: 'secret', author: { handle: 'hidden' } },
+        { id: 3, text: posts.length ? 'edited' : 'original', author: { handle: 'carol' } },
+        { id: 4, text: 'one', author: { handle: 'bob' } },
+        ...(posts.length ? [{ id: 5, text: 'two', author: { handle: 'bob' } }] : []),
       ] }));
     });
     const run = () => spawn(process.execPath, ['bin/7cli.mjs', '--no-presence', '--notify', '--log'], {
@@ -196,7 +274,7 @@ describe('7cli', () => {
       assert.equal(signins, 0);
       assert.equal(loadSession(session).cliToken, 'saved');
       offline = false;
-      const child = run();
+      child = run();
       let output = '', sent = false;
       child.stdout.on('data', chunk => {
         output += chunk;
@@ -207,16 +285,19 @@ describe('7cli', () => {
         }
       });
       const closed = once(child, 'close');
-      for (let i = 0; !posts.length && i < 100; i++) await new Promise(r => setTimeout(r, 20));
+      for (let i = 0; !output.includes('two') && i < 100; i++) await new Promise(r => setTimeout(r, 20));
       child.stdin.end('/quit\n');
       assert.equal((await closed)[0], 0);
-      assert.deepEqual(posts, [{ text: 'hello back', reply_to_id: '1' }]);
+      assert.deepEqual(posts, [{ text: 'hello back', reply_to_id: '4' }]);
       const copy = loadPrefs(join(dir, 'copy.json'));
       const after = loadPrefs(prefs);
       const fileMute = evaluate(copy, { handle: 'bob', text: 'visible' });
       assert.ok(fileMute.hideFiles && !fileMute.filtered);
       assert.ok(!after.muted.bob && !after.muted.unknown && !after.notify && !after.log);
       assert.match(output, /#1 .*~bob: hello/);
+      assert.match(output, /No message to reply to/);
+      assert.match(output, /~carol: edited/);
+      assert.match(output, /~bob: two/);
       assert.doesNotMatch(output, /~hidden/);
       assert.match(output, /Unknown or incomplete/);
       assert.ok(output.split('\n').filter(line => line.includes('xxx')).every(line => line.length <= 80));
