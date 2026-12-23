@@ -1,3 +1,17 @@
+# 7CLI for iPhone 0.1.9 · Layer 777 and chat
+
+```text
+~you> /layer
+```
+
+On an unfolded Duo, play [Layer 777](https://remilia.sevensevenseven.net/) on the left and keep `/global` open on the right. The game fills its pane without Safari’s navigation bars. In Flex, chat sits below the game.
+
+- Tap the arrows in the chat header to expand the game. Tap the split icon to bring chat back.
+- Tap **×** to close Layer and return to your draft.
+- Sign in with RemiliaNET in the game if prompted. Layer uses a temporary session separate from Safari, so you may need to sign in again after quitting 7CLI.
+
+[Download the unsigned 0.1.9 prerelease](https://github.com/dexedrne/7cli/releases/tag/mobile-v0.1.9) · [Split-screen guide](README.md#layer-777-and-chat)
+
 # 7CLI for iPhone · 0.1.8 · Layer 777
 
 ```text

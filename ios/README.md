@@ -57,6 +57,10 @@ Tap the controller or enter `/play` to open the arcade. You can also use `/games
 
 ### Layer 777 and chat
 
+<img src="screens/layer-split.png" width="100%" alt="Layer 777 sign-in on the left and the global chat prompt on the right">
+
+*Simulator preview at the unfolded landscape size with sample chat.*
+
 Tap **/layer** or type `/layer` to play [Layer 777](https://remilia.sevensevenseven.net/). On the unfolded Duo, the game opens on the left and global chat stays on the right. In Flex the game sits above chat. On a narrow display the game fills the screen.
 
 - Use the arrows in the chat header to expand the game. Tap the split icon to bring chat back without reloading the page.

@@ -25,7 +25,7 @@ Open **Try offline preview** and type `/help`. On an unfolded Duo, choose a comm
 | `/draw`, `/daily`, `/glow` | Play Seven Draw or a Glowbug puzzle offline |
 | `/theme remilia` | Switch to the silver and blue theme. Use `/theme classic` for the dark terminal. |
 
-[Download 0.1.8 for iPhone](https://github.com/dexedrne/7cli/releases/tag/mobile-v0.1.8) or [build it in Xcode](ios/README.md#install). The IPA is unsigned and needs your own signing credentials.
+[Download 0.1.9 for iPhone](https://github.com/dexedrne/7cli/releases/tag/mobile-v0.1.9) or [build it in Xcode](ios/README.md#install). The IPA is unsigned and needs your own signing credentials.
 
 ## Contribute from a terminal
 
