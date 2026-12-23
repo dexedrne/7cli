@@ -1,4 +1,4 @@
-# 7CLI for iPhone · 0.1.7 · Source preview
+# 7CLI for iPhone · 0.1.7 · Command Guide
 
 ```text
 ~you> /help flip
@@ -8,7 +8,7 @@ Try a coin flip without saying a word in chat. On the unfolded Duo, `/help` keep
 
 The dark terminal is still the default. Type `/theme remilia` for silver panels, blue type and a star field across the title bar. The new pixel-art icon pairs the green prompt with a pink blossom.
 
-[See the guide and unfolded screens](README.md#command-guide). These changes are in source. The [0.1.6 prerelease](https://github.com/dexedrne/7cli/releases/tag/mobile-v0.1.6) remains available.
+[Download the unsigned 0.1.7 prerelease](https://github.com/dexedrne/7cli/releases/tag/mobile-v0.1.7) · [Guide and unfolded screens](README.md#command-guide)
 
 # 7CLI for iPhone · 0.1.6 · After Hours
 

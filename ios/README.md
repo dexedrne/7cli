@@ -41,7 +41,7 @@ Classic is the default dark terminal. Use `/theme remilia` for silver panels, co
 
 ## Arcade
 
-[After Hours · 0.1.6 release notes](RELEASES.md)
+[After Hours · 0.1.6 release notes](https://github.com/dexedrne/7cli/releases/tag/mobile-v0.1.6)
 
 <p>
   <img src="screens/arcade.png" width="32%" alt="OLED arcade with three offline games and web game stars">
