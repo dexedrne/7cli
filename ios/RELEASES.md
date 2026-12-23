@@ -1,3 +1,19 @@
+# 7CLI for iPhone · 0.1.8 · Layer 777
+
+```text
+~you> /layer
+```
+
+Open [Layer 777](https://remilia.sevensevenseven.net/) full screen inside 7CLI. Sign in with RemiliaNET in the game if asked. Tap **Done** to return to the terminal.
+
+- Mid-reply? Tap **/layer** in the shortcut row to keep your draft and reply target.
+- Type `/play layer` or star Layer 777 under `/play` to keep it at the top of your web games.
+- Use `/help layer` to find the command again.
+
+Playing requires a live session and an internet connection. The shortcut opens the official game without passing your chat token or posting to chat.
+
+[Download the unsigned 0.1.8 prerelease](https://github.com/dexedrne/7cli/releases/tag/mobile-v0.1.8) · [Installation](README.md#install)
+
 # 7CLI for iPhone · 0.1.7 · Command Guide
 
 ```text

@@ -304,7 +304,10 @@ struct CommandTip: Identifiable {
             .init("/logout", "Ask to sign out of 777 on this phone.")
         ]),
         ("Web games", Arcade.allCases.filter { $0.url != nil }.map {
-            CommandTip("/play " + $0.rawValue, "Open " + $0.title + " in the in-app browser.")
+            if $0 == .layer {
+                return CommandTip("/play layer", "Open Layer 777 inside 7CLI. Sign in with RemiliaNET in the game. Also /layer777.", "/layer")
+            }
+            return CommandTip("/play " + $0.rawValue, "Open " + $0.title + " in the in-app browser.")
         })
     ]
 

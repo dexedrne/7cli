@@ -12,6 +12,7 @@ private extension Arcade {
         case .solscape: ("shield.fill", "Survive the waves", ink.palette[3])
         case .glow: ("ladybug.fill", "Collect the lights in 24 puzzles", ink.accent)
         case .daily: ("sun.max.fill", "One puzzle a day · resets at 00:00 UTC", ink.palette[2])
+        case .layer: ("globe", "/layer · Fish, farm and catch beetles", ink.link)
         case .saloon: ("suit.spade.fill", "Play-money poker · 1–6", ink.palette[2])
         case .radtap: ("waveform", "Rhythm · solo or duel", ink.alert)
         case .radzombies: ("scope", "Wave survival · solo or co-op", ink.accent)

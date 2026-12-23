@@ -1,7 +1,7 @@
 import Foundation
 
 enum Arcade: String, Identifiable, CaseIterable {
-    case games, draw, glow, daily, saloon, radtap, radzombies, radops, radpayne, shitbox, spidertag
+    case games, draw, glow, daily, layer, saloon, radtap, radzombies, radops, radpayne, shitbox, spidertag
     case bitcorn, bitcornsurvivors, retardio, solscape
 
     var id: Self { self }
@@ -16,6 +16,7 @@ enum Arcade: String, Identifiable, CaseIterable {
         case .solscape: "Solscape Survivors"
         case .glow: "Glowbug"
         case .daily: "Daily Glow"
+        case .layer: "Layer 777"
         case .saloon: "SALOON"
         case .radtap: "RADTAP"
         case .radzombies: "RadZombies"
@@ -28,6 +29,7 @@ enum Arcade: String, Identifiable, CaseIterable {
     var url: URL? {
         switch self {
         case .games, .draw, .glow, .daily: nil
+        case .layer: URL(string: "https://remilia.sevensevenseven.net/")
         case .bitcorn: URL(string: "https://bitcorn.lol/")
         case .bitcornsurvivors: URL(string: "https://bitcorn.survivors.lol/")
         case .retardio, .solscape: URL(string: "https://\(rawValue).survivors.lol/")

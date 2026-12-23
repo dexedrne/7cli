@@ -353,7 +353,8 @@ struct ChatView: View {
     }
 
     private var shortcuts: some View {
-        let keys = ["/play", "/r", "/help", "/react", "/cd", "/daily", "/draw", "/who", "/find", "/roll", "/flip", "/older", "/claim", "/hunt", "/ubc", "/junk", "/trophy", "/theme"]
+        let keys = ["/play", "/r"] + (session.demo ? [] : ["/layer"])
+            + ["/help", "/react", "/cd", "/daily", "/draw", "/who", "/find", "/roll", "/flip", "/older", "/claim", "/hunt", "/ubc", "/junk", "/trophy", "/theme"]
         return ViewThatFits(in: .horizontal) {
             shortcutRow(keys, count: 8)
             shortcutRow(keys, count: 4)
@@ -390,7 +391,7 @@ struct ChatView: View {
     private func choose(_ command: String) {
         session.showHelp = false
         switch command {
-        case "/play", "/glow", "/daily", "/draw":
+        case "/play", "/glow", "/daily", "/draw", "/layer":
             typing = false
             session.arcade = Arcade(rawValue: String(command.dropFirst())) ?? .games
         case "/find":

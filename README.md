@@ -20,11 +20,12 @@ Open **Try offline preview** and type `/help`. On an unfolded Duo, choose a comm
 | `/help saloon` | Find the game and see how to join a table |
 | `/who` | See recent speakers and available 777 Join links |
 | `/cd` | Check BeetleGame timers and inventory |
-| `/play` | Pick from 11 web games or star a favorite |
+| `/layer` | Play [Layer 777](https://remilia.sevensevenseven.net/) inside 7CLI |
+| `/play` | Pick from 12 web games or star a favorite |
 | `/draw`, `/daily`, `/glow` | Play Seven Draw or a Glowbug puzzle offline |
 | `/theme remilia` | Switch to the silver and blue theme. Use `/theme classic` for the dark terminal. |
 
-[Download 0.1.7 for iPhone](https://github.com/dexedrne/7cli/releases/tag/mobile-v0.1.7) or [build it in Xcode](ios/README.md#install). The IPA is unsigned and needs your own signing credentials.
+[Download 0.1.8 for iPhone](https://github.com/dexedrne/7cli/releases/tag/mobile-v0.1.8) or [build it in Xcode](ios/README.md#install). The IPA is unsigned and needs your own signing credentials.
 
 ## Contribute from a terminal
 

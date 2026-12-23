@@ -405,11 +405,12 @@ final class Session {
         var target = standalone ? nil : selected
         var body = line
         switch command {
-        case "/games", "/play", "/glow", "/daily", "/draw":
+        case "/games", "/play", "/glow", "/daily", "/draw", "/layer", "/layer777":
             let args = rest.split(whereSeparator: \.isWhitespace)
             let direct = command != "/play" && command != "/games"
             let name = direct ? String(command.dropFirst()) : (args.first?.lowercased() ?? "games")
-            guard let choice = Arcade(rawValue: name), direct ? args.isEmpty : args.count <= 2 else {
+            guard let choice = Arcade(rawValue: name == "layer777" ? "layer" : name),
+                  direct ? args.isEmpty : args.count <= 2 else {
                 error = "Use /play to see the game list."
                 return
             }

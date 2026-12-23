@@ -55,10 +55,13 @@ Tap the controller or enter `/play` to open the arcade. You can also use `/games
 - `/glow` opens Glowbug, a solo puzzle you can also play from the BeetleGame cooldown panel or offline preview. Swipe or tap an arrow to slide until you hit a wall. Pick up every light. Par is the fewest moves possible. Hint highlights the first move of a shortest route from your current position. Tap the board number to switch puzzles or see your best scores.
 - `/daily` or `/play daily` opens Daily Glow. A new rotation or reflection of a Glowbug puzzle is available each day at 00:00 UTC. Finish on consecutive days to build your streak. Replaying improves your best without adding an extra day. Daily progress is saved separately from the regular boards.
 
+Tap **/layer** in the shortcut row or type `/layer` to open [Layer 777](https://remilia.sevensevenseven.net/) full screen. Use the game’s RemiliaNET sign-in if asked. Tap **Done** to return to chat. If you’re writing a reply, tap the shortcut to keep your draft and reply target. The command also accepts `/layer777` and `/play layer777`.
+
 Star one web game to pin it at the top of the list. Tap it to open in Safari inside 7CLI. Web games need a live session and internet.
 
 | Game | Command | Room code |
 | --- | --- | --- |
+| Layer 777 | `/play layer` | |
 | SALOON | `/play saloon` | Yes |
 | SPIDERTAG | `/play spidertag` | Yes |
 | RadZombies | `/play radzombies` | Yes |
@@ -123,6 +126,7 @@ Tap a message to reply. Hold to copy, react or mute the sender. The ellipsis men
 | `/play [game] [code]` or `/games` | Open the arcade, a game or a room |
 | `/draw` | Start Seven Draw |
 | `/glow` | Resume Glowbug |
+| `/layer` | Open Layer 777 in the in-app browser |
 | `/daily` | Play today’s puzzle |
 | `/theme [name]` | Preview styles or set a theme |
 | `/help [topic]` | Open or search the command guide |

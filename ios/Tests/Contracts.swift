@@ -163,7 +163,8 @@ private final class Mock: URLProtocol, @unchecked Sendable {
         loss.call(higher: false)
         loss.call(higher: true)
         precondition(loss.finished && !loss.won && loss.index == 2 && loss.misses == 2)
-        precondition(Set(Arcade.allCases.compactMap(\.url)).count == 11)
+        precondition(Set(Arcade.allCases.compactMap(\.url)).count == 12)
+        precondition(Arcade.layer.url?.absoluteString == "https://remilia.sevensevenseven.net/")
         precondition(Arcade.bitcornsurvivors.url?.host == "bitcorn.survivors.lol")
         precondition(Arcade.saloon.url?.host == "saloon.cards")
         let q = Mock.responses
@@ -179,6 +180,7 @@ private final class Mock: URLProtocol, @unchecked Sendable {
         precondition(Set(tips.filter(\.opens).map(\.id)) == ["/play", "/draw", "/daily", "/glow", "/cd", "/inventory", "/who", "/find", "/muted", "/theme"])
         for (query, expected) in [("  CoIn ", "/flip"), ("dice", "/roll"), ("/cheese", "/ubc"),
                                   ("bitcorn survivors", "/play bitcornsurvivors"), ("SALoon", "/play saloon"),
+                                  ("layer 777", "/play layer"), ("/layer", "/play layer"),
                                   ("//help", "//"), ("🤍", "/react"), ("streak", "/daily")] {
             precondition(CommandTip.matching(query).flatMap(\.tips).contains { $0.id == expected })
         }
@@ -233,7 +235,7 @@ private final class Mock: URLProtocol, @unchecked Sendable {
             precondition(s.reply?.id == "15" && s.draft == "half written")
             s.arcade = nil
         }
-        for invalid in ["/play https://example.org", "/play saloon", "/glow now", "/daily now", "/draw now", "/theme invalid", "/play saloon 4NHVM"] {
+        for invalid in ["/layer", "/play layer", "/play https://example.org", "/play saloon", "/glow now", "/daily now", "/draw now", "/theme invalid", "/play saloon 4NHVM"] {
             s.draft = invalid
             await s.submit()
             precondition(s.arcade == nil && s.room == nil && s.error != nil && s.draft == invalid)
@@ -353,6 +355,19 @@ private final class Mock: URLProtocol, @unchecked Sendable {
             precondition(s.arcade == game && s.draft.isEmpty && game.url?.scheme == "https")
             s.arcade = nil
         }
+        s.draft = "back in a minute"
+        s.reply = s.messages.last
+        for command in ["/layer", "/Layer777", "/play layer777"] {
+            s.insertCommand(command)
+            await s.submit()
+            precondition(s.arcade == .layer && s.room == nil && s.error == nil)
+            precondition(s.draft == "back in a minute" && s.reply?.id == "10")
+            s.arcade = nil
+        }
+        s.reply = nil
+        s.draft = "/layer ABCDE"
+        await s.submit()
+        precondition(s.arcade == nil && s.room == nil && s.error != nil && s.draft == "/layer ABCDE")
         for (name, address) in [("saloon", "saloon.cards/?"), ("spidertag", "spidertag.vyvanse.beer/?tag&"),
                                 ("radops", "radops.vyvanse.beer/?"), ("radzombies", "radzombies.vyvanse.beer/?")] {
             s.draft = "/play " + name + " 4nhvm"
@@ -360,7 +375,7 @@ private final class Mock: URLProtocol, @unchecked Sendable {
             precondition(s.room?.id.absoluteString == "https://" + address + "room=4NHVM" && s.draft.isEmpty)
             s.room = nil
         }
-        for invalid in ["saloon ABCDE extra", "saloon 4NHVM&x", "saloon AB0IL", "spidertag ab", "radtap ABCDE", "draw ABCDE"] {
+        for invalid in ["saloon ABCDE extra", "saloon 4NHVM&x", "saloon AB0IL", "spidertag ab", "radtap ABCDE", "layer ABCDE", "draw ABCDE"] {
             s.draft = "/play " + invalid
             await s.submit()
             precondition(s.arcade == nil && s.room == nil && s.error != nil && s.draft == "/play " + invalid)
