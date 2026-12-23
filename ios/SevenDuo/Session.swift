@@ -58,6 +58,8 @@ final class Session {
     var helpQuery = ""
     var showWho = false
     var arcade: Arcade?
+    var layerOpen = false
+
     var room: GameRoom?
     var showBeetle = false
     private(set) var game = BeetlePanel()
@@ -179,6 +181,7 @@ final class Session {
         helpQuery = ""
         showWho = false
         arcade = nil
+        layerOpen = false
         room = nil
         showBeetle = false
         game = BeetlePanel()
@@ -377,6 +380,16 @@ final class Session {
         }
     }
 
+    func openGame(_ game: Arcade) {
+        if game == .layer {
+            guard !demo, handle != nil else { return }
+            arcade = nil
+            layerOpen = true
+        } else {
+            arcade = game
+        }
+    }
+
     func insertCommand(_ command: String) {
         guard !working else { return }
         // Keep the message separate from shortcuts that take their own arguments.
@@ -425,7 +438,7 @@ final class Session {
                 }
                 room = invite
             } else {
-                arcade = choice
+                openGame(choice)
             }
         case "/trophy", "/beetle":
             guard !game.busy else { return }

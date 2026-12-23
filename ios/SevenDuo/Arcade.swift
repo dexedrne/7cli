@@ -26,6 +26,12 @@ enum Arcade: String, Identifiable, CaseIterable {
         }
     }
 
+    static func allowsLayerNavigation(_ url: URL) -> Bool {
+        guard url.scheme == "https", url.user == nil, url.password == nil,
+              url.port == nil || url.port == 443, let host = url.host?.lowercased() else { return false }
+        return host == layer.url?.host || host == "www.remilia.net" || host == "remilia.net"
+    }
+
     var url: URL? {
         switch self {
         case .games, .draw, .glow, .daily: nil
@@ -35,6 +41,26 @@ enum Arcade: String, Identifiable, CaseIterable {
         case .retardio, .solscape: URL(string: "https://\(rawValue).survivors.lol/")
         case .saloon: URL(string: "https://saloon.cards/")
         default: URL(string: "https://\(rawValue).vyvanse.beer/")
+        }
+    }
+}
+
+struct LayerLayout {
+    let game: CGRect
+    let chat: CGRect
+
+    init(_ size: CGSize, division: CGRect?) {
+        let panels = Panels(size, division: division, preference: .terminal)
+        if division != nil {
+            game = panels.first
+            chat = panels.second
+        } else if size.width >= 600 {
+            let width = min(410, max(280, (size.width * 0.4).rounded()))
+            game = CGRect(x: 0, y: 0, width: size.width - width - 1, height: size.height)
+            chat = CGRect(x: size.width - width, y: 0, width: width, height: size.height)
+        } else {
+            game = panels.first
+            chat = .zero
         }
     }
 }

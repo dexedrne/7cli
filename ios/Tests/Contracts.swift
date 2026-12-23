@@ -91,6 +91,18 @@ private final class Mock: URLProtocol, @unchecked Sendable {
         precondition(Panels(.init(width: 466, height: 678), division: nil, preference: .auto).mode == .terminal)
         precondition(Panels(screen, division: nil, preference: .flex).second.minY == 465)
         let landscape = CGSize(width: 951, height: 635)
+        for size in [screen, landscape, CGSize(width: 669, height: 482), CGSize(width: 951, height: 274)] {
+            let layer = LayerLayout(size, division: nil)
+            precondition(layer.game.width >= 338 && layer.chat.width >= 280)
+            precondition(layer.game.maxX + 1 == layer.chat.minX && layer.chat.maxX == size.width)
+            precondition(layer.game.height == size.height && layer.chat.height == size.height)
+        }
+        let folded = LayerLayout(CGSize(width: 466, height: 678), division: nil)
+        precondition(folded.game.width == 466 && folded.chat.isEmpty)
+        let splitBook = LayerLayout(landscape, division: CGRect(x: 420, y: 0, width: 18, height: 635))
+        precondition(splitBook.game.maxX == 420 && splitBook.chat.minX == 438)
+        let splitFlex = LayerLayout(screen, division: CGRect(x: 0, y: 425, width: 626, height: 40))
+        precondition(splitFlex.game == flex.first && splitFlex.chat == flex.second)
         let flat = Panels(landscape, division: nil, preference: .auto)
         precondition(flat.mode == .terminal && flat.first.size == landscape && flat.second.isEmpty)
         let status = StatusEdge.edge(in: landscape, regions: [
@@ -167,6 +179,12 @@ private final class Mock: URLProtocol, @unchecked Sendable {
         precondition(Arcade.layer.url?.absoluteString == "https://remilia.sevensevenseven.net/")
         precondition(Arcade.bitcornsurvivors.url?.host == "bitcorn.survivors.lol")
         precondition(Arcade.saloon.url?.host == "saloon.cards")
+        for address in ["https://remilia.sevensevenseven.net/chat/", "https://www.remilia.net/oidc/"] {
+            precondition(Arcade.allowsLayerNavigation(URL(string: address)!))
+        }
+        for address in ["http://www.remilia.net/", "https://www.remilia.net.example.org/", "https://remilia.net:8888/", "https://user@remilia.net/"] {
+            precondition(!Arcade.allowsLayerNavigation(URL(string: address)!))
+        }
         let q = Mock.responses
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [Mock.self]
@@ -174,7 +192,8 @@ private final class Mock: URLProtocol, @unchecked Sendable {
         let client = Client(config: config) { saved = $0 }
         let s = Session(client: client, restore: false)
         s.preview()
-        precondition(s.demo && s.messages.count == 15)
+        s.openGame(.layer)
+        precondition(s.demo && !s.layerOpen && s.messages.count == 15)
         let tips = CommandTip.matching("  ").flatMap(\.tips)
         precondition(Set(tips.map(\.id)).count == tips.count)
         precondition(Set(tips.filter(\.opens).map(\.id)) == ["/play", "/draw", "/daily", "/glow", "/cd", "/inventory", "/who", "/find", "/muted", "/theme"])
@@ -352,22 +371,28 @@ private final class Mock: URLProtocol, @unchecked Sendable {
         for game in Arcade.allCases where game.url != nil {
             s.draft = "/play " + game.rawValue
             await s.submit()
-            precondition(s.arcade == game && s.draft.isEmpty && game.url?.scheme == "https")
+            precondition(s.arcade == (game == .layer ? nil : game) && s.layerOpen == (game == .layer))
+            precondition(s.draft.isEmpty && game.url?.scheme == "https")
+            s.layerOpen = false
             s.arcade = nil
         }
+        s.arcade = .games
+        s.openGame(.layer)
+        precondition(s.arcade == nil && s.layerOpen)
+        s.layerOpen = false
         s.draft = "back in a minute"
         s.reply = s.messages.last
         for command in ["/layer", "/Layer777", "/play layer777"] {
             s.insertCommand(command)
             await s.submit()
-            precondition(s.arcade == .layer && s.room == nil && s.error == nil)
+            precondition(s.layerOpen && s.arcade == nil && s.room == nil && s.error == nil)
             precondition(s.draft == "back in a minute" && s.reply?.id == "10")
-            s.arcade = nil
+            s.layerOpen = false
         }
         s.reply = nil
         s.draft = "/layer ABCDE"
         await s.submit()
-        precondition(s.arcade == nil && s.room == nil && s.error != nil && s.draft == "/layer ABCDE")
+        precondition(!s.layerOpen && s.arcade == nil && s.room == nil && s.error != nil && s.draft == "/layer ABCDE")
         for (name, address) in [("saloon", "saloon.cards/?"), ("spidertag", "spidertag.vyvanse.beer/?tag&"),
                                 ("radops", "radops.vyvanse.beer/?"), ("radzombies", "radzombies.vyvanse.beer/?")] {
             s.draft = "/play " + name + " 4nhvm"
@@ -489,8 +514,9 @@ private final class Mock: URLProtocol, @unchecked Sendable {
         precondition(s.messages.count == 502 && s.cursor == nil)
         s.reply = s.messages.last
         s.draft = "unsent"
+        s.openGame(.layer)
         await s.submit()
-        precondition(s.handle == nil && s.draft.isEmpty && saved == nil)
+        precondition(!s.layerOpen && s.handle == nil && s.draft.isEmpty && saved == nil)
         s.login = login
         await s.poll(login)
         precondition(s.handle == "tester" && s.draft == "unsent" && s.reply?.id == "502")
@@ -508,6 +534,6 @@ private final class Mock: URLProtocol, @unchecked Sendable {
         live.cancel()
         await live.value
         q.check()
-        print("PASS · Guide, Seven Draw, rooms, themes, Daily Glow, streaks, Arcade, Glowbug, BeetleGame, layouts, preview, search, unread count, mute, shortcut drafts, sign-in retry, token rotation, 401, gap recovery, history, replies, reactions and logout")
+        print("PASS · Layer split, Guide, Seven Draw, rooms, themes, Daily Glow, streaks, Arcade, Glowbug, BeetleGame, layouts, preview, search, unread count, mute, shortcut drafts, sign-in retry, token rotation, 401, gap recovery, history, replies, reactions and logout")
     }
 }

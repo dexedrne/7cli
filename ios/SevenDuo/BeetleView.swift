@@ -76,7 +76,7 @@ struct BeetleView: View {
         .font(.system(.subheadline, design: .monospaced))
         .foregroundStyle(ink.text).background(ink.bg).tint(ink.accent)
         .preferredColorScheme(ink.scheme)
-        .fullScreenCover(isPresented: $playing) { ArcadeView(game: .glow, offline: session.demo) }
+        .fullScreenCover(isPresented: $playing) { ArcadeView(game: .glow, session: session) }
     }
 
     private func actionRow(_ action: BeetleAction, now: Date) -> some View {

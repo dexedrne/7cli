@@ -30,7 +30,7 @@ import SafariServices
                 GeometryReader { full in
                     // A saved split can collapse to Terminal on the cover or above the keyboard.
                     let mode = Panels(safe.size, division: nil, preference: preference).mode
-                    let edge = (mode == .terminal || session.handle == nil) ? full.statusEdge : nil
+                    let edge = !session.layerOpen && (mode == .terminal || session.handle == nil) ? full.statusEdge : nil
                     Group {
                         if session.handle != nil {
                             ChatView(session: session, edge: edge)
@@ -38,16 +38,17 @@ import SafariServices
                             LoginScreen(session: session, browser: $browser, edge: edge)
                         }
                     }
-                    .padding(.leading, edge?.leading == true ? 0 : insets.leading)
-                    .padding(.trailing, edge?.leading == false ? 0 : insets.trailing)
+                    .padding(.leading, session.layerOpen || edge?.leading == true ? 0 : insets.leading)
+                    .padding(.trailing, session.layerOpen || edge?.leading == false ? 0 : insets.trailing)
                     .coordinateSpace(name: "terminal")
                 }
-                .ignoresSafeArea(.container, edges: .horizontal)
+                .ignoresSafeArea(.container, edges: session.layerOpen ? .all : .horizontal)
             }
             .font(.system(.body, design: .monospaced))
             .foregroundStyle(ink.text)
             .tint(ink.accent)
             .background(ink.bg.ignoresSafeArea())
+            .statusBarHidden(session.layerOpen)
             .environment(\.ink, ink)
             .preferredColorScheme(ink.scheme)
             .onChange(of: session.theme) { UserDefaults.standard.set(session.theme.rawValue, forKey: "terminalTheme") }

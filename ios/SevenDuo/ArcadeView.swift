@@ -12,7 +12,7 @@ private extension Arcade {
         case .solscape: ("shield.fill", "Survive the waves", ink.palette[3])
         case .glow: ("ladybug.fill", "Collect the lights in 24 puzzles", ink.accent)
         case .daily: ("sun.max.fill", "One puzzle a day · resets at 00:00 UTC", ink.palette[2])
-        case .layer: ("globe", "/layer · Fish, farm and catch beetles", ink.link)
+        case .layer: ("globe", "/layer · Play alongside chat", ink.link)
         case .saloon: ("suit.spade.fill", "Play-money poker · 1–6", ink.palette[2])
         case .radtap: ("waveform", "Rhythm · solo or duel", ink.alert)
         case .radzombies: ("scope", "Wave survival · solo or co-op", ink.accent)
@@ -26,7 +26,8 @@ private extension Arcade {
 struct ArcadeView: View {
     @Environment(\.ink) private var ink
     let game: Arcade
-    let offline: Bool
+    let session: Session
+    private var offline: Bool { session.demo }
     @Environment(\.dismiss) private var dismiss
     @State private var selected: Arcade?
     @AppStorage("arcade.pin") private var pinned = ""
@@ -58,13 +59,13 @@ struct ArcadeView: View {
                             }
                             if let pin = Arcade(rawValue: pinned), pin.url != nil { row(pin) }
                             ForEach(Arcade.allCases.filter { $0.url != nil && $0.rawValue != pinned }) { row($0) }
-                            Text(offline ? "Web games are off in the offline preview." : "Opens in Safari inside 7CLI. Your chat draft stays here.")
+                            Text(offline ? "Web games are off in the offline preview." : "Layer 777 opens beside chat on wide screens. Other web games open in Safari inside 7CLI.")
                                 .padding(.top, 6)
                         }.foregroundStyle(ink.dim).font(.caption.monospaced())
                             .frame(maxWidth: 540).padding()
                     }
                 }
-                .fullScreenCover(item: $selected) { ArcadeView(game: $0, offline: offline) }
+                .fullScreenCover(item: $selected) { ArcadeView(game: $0, session: session) }
             }
         }
         .font(.subheadline.monospaced()).foregroundStyle(ink.text)
@@ -75,7 +76,7 @@ struct ArcadeView: View {
         let tile = item.tile(ink)
         return HStack(spacing: 4) {
             Button {
-                selected = item
+                if item == .layer { session.openGame(.layer) } else { selected = item }
             } label: {
                 HStack(spacing: 12) {
                     Image(systemName: tile.icon).font(.title2).frame(width: 30)

@@ -1,4 +1,5 @@
 import SwiftUI
+import WebKit
 
 struct ChatView: View {
     @Environment(\.ink) private var ink
@@ -15,10 +16,53 @@ struct ChatView: View {
     @State private var terminalControlsHeight: CGFloat = 57
     @State private var focusedMessage: String?
     @FocusState private var typing: Bool
+    @State private var expanded = false
+    @State private var layerData: WKWebsiteDataStore?
 
     var body: some View {
         GeometryReader { proxy in
-            let panes = proxy.panels(preference: preference)
+            let layout = LayerLayout(proxy.size, division: proxy.activeFold)
+            let bounds = CGRect(origin: .zero, size: proxy.size)
+            let split = session.layerOpen && !expanded && !layout.chat.isEmpty
+            let showChat = !session.layerOpen || split
+            let chat = split ? layout.chat : bounds
+            let game = expanded ? bounds : layout.game
+            ZStack(alignment: .topLeading) {
+                terminal
+                    .frame(width: chat.width, height: chat.height)
+                    .offset(x: chat.minX, y: chat.minY)
+                    .opacity(showChat ? 1 : 0)
+                    .allowsHitTesting(showChat)
+                    .accessibilityHidden(!showChat)
+                    .onChange(of: showChat) { _, visible in
+                        if !visible { typing = false; searching = false }
+                    }
+                if session.layerOpen, let layerData {
+                    LayerPane(data: layerData, canExpand: !layout.chat.isEmpty, expanded: $expanded) {
+                        session.layerOpen = false
+                    }
+                    .frame(width: game.width, height: game.height)
+                    .clipped()
+                    .offset(x: game.minX, y: game.minY)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        }
+        .onChange(of: session.layerOpen, initial: true) { _, open in
+            expanded = false
+            if open {
+                if layerData == nil { layerData = .nonPersistent() }
+                typing = false
+                searching = false
+            }
+        }
+    }
+
+    private var terminal: some View {
+        GeometryReader { proxy in
+            let panes = session.layerOpen
+                ? Panels(proxy.size, division: nil, preference: .terminal)
+                : proxy.panels(preference: preference)
             let terminal = panes.mode == .terminal
             let matches = session.displayedMessages
             let controls = terminal ? panes.first : panes.second
@@ -84,7 +128,7 @@ struct ChatView: View {
         }
         .fullScreenCover(item: $session.room) { room in Browser(url: room.id).ignoresSafeArea() }
         .fullScreenCover(item: $session.arcade) { game in
-            ArcadeView(game: game, offline: session.demo)
+            ArcadeView(game: game, session: session)
         }
         .sheet(isPresented: $session.showBeetle) { BeetleView(session: session) }
         .sheet(isPresented: $session.showTheme) {
@@ -114,18 +158,32 @@ struct ChatView: View {
 
     private func toolbar(_ mode: Mode, width: CGFloat) -> some View {
         HStack(spacing: 8) {
-            WindowName(title: width > 545 ? "7CLI  /  remilia.net" : "7CLI")
-            if width > 385 { Text("/global").foregroundStyle(ink.scheme == .light ? .white : ink.dim) }
-            Spacer()
-            Text(session.demo ? "[preview]" : (session.status == nil ? "[\(mode.rawValue.lowercased())]" : "[retrying]"))
-                .foregroundStyle(ink.scheme == .light ? .white : (session.demo || session.status != nil ? ink.alert : ink.accent))
-            Button { choose("/play") } label: {
-                Image(systemName: "gamecontroller.fill").foregroundStyle(ink.scheme == .light ? .white : ink.link).frame(width: 44, height: 44)
-            }.accessibilityLabel("Play games")
-            Button { openingSearch = true } label: {
-                Image(systemName: "magnifyingglass").foregroundStyle(ink.scheme == .light ? .white : ink.text).frame(width: 44, height: 44)
-            }.accessibilityLabel("Search loaded chat")
+            if session.layerOpen {
+                Text("/global").bold().foregroundStyle(ink.scheme == .light ? .white : ink.accent)
+                Spacer(minLength: 0)
+                Button { expanded = true } label: {
+                    Image(systemName: "arrow.up.left.and.arrow.down.right").frame(width: 44, height: 44)
+                }.accessibilityLabel("Expand Layer 777")
+                Button { session.layerOpen = false } label: {
+                    Image(systemName: "xmark").frame(width: 44, height: 44)
+                }.accessibilityLabel("Close Layer 777")
+            } else {
+                WindowName(title: width > 545 ? "7CLI  /  remilia.net" : "7CLI")
+                if width > 385 { Text("/global").foregroundStyle(ink.scheme == .light ? .white : ink.dim) }
+                Spacer()
+                Text(session.demo ? "[preview]" : (session.status == nil ? "[\(mode.rawValue.lowercased())]" : "[retrying]"))
+                    .foregroundStyle(ink.scheme == .light ? .white : (session.demo || session.status != nil ? ink.alert : ink.accent))
+                Button { choose("/play") } label: {
+                    Image(systemName: "gamecontroller.fill").foregroundStyle(ink.scheme == .light ? .white : ink.link).frame(width: 44, height: 44)
+                }.accessibilityLabel("Play games")
+                Button { openingSearch = true } label: {
+                    Image(systemName: "magnifyingglass").foregroundStyle(ink.scheme == .light ? .white : ink.text).frame(width: 44, height: 44)
+                }.accessibilityLabel("Search loaded chat")
+            }
             Menu {
+                if session.layerOpen {
+                    Button("Search chat", systemImage: "magnifyingglass") { openingSearch = true }
+                }
                 Button("Themes & chat style", systemImage: "paintpalette") { session.showTheme = true }
                 Button("Command guide", systemImage: "terminal") { session.showHelp = true }
                 Button("BeetleGame", systemImage: "ant.fill") { Task { await session.beetle() } }
@@ -145,6 +203,7 @@ struct ChatView: View {
         }
         .lineLimit(1).minimumScaleFactor(0.75)
         .font(.system(.subheadline, design: .monospaced))
+        .foregroundStyle(ink.scheme == .light ? .white : ink.text)
         .padding(.leading, 14).padding(.trailing, 3).background { WindowBar() }
     }
 
@@ -339,7 +398,7 @@ struct ChatView: View {
                     Text("~\(session.handle ?? "")>").bold().foregroundStyle(ink.accent)
                         .lineLimit(1).truncationMode(.middle).frame(minHeight: 44)
                 }.accessibilityLabel("Show slash commands")
-                TextField("message or /help", text: $session.draft, prompt: Text("message or /help").foregroundColor(ink.dim))
+                TextField("message or /help", text: $session.draft, prompt: Text(session.layerOpen ? "message" : "message or /help").foregroundColor(ink.dim))
                     .frame(minWidth: 74, maxWidth: .infinity)
                     .autocorrectionDisabled().textInputAutocapitalization(.never).focused($typing)
                     .submitLabel(.send).onSubmit { typing = true; Task { await session.submit() } }
@@ -393,7 +452,7 @@ struct ChatView: View {
         switch command {
         case "/play", "/glow", "/daily", "/draw", "/layer":
             typing = false
-            session.arcade = Arcade(rawValue: String(command.dropFirst())) ?? .games
+            session.openGame(Arcade(rawValue: String(command.dropFirst())) ?? .games)
         case "/find":
             if session.query.isEmpty { openingSearch = true } else { searching = true }
         case "/cd", "/inventory": Task { await session.beetle() }
