@@ -10,6 +10,8 @@ import SafariServices
         if CommandLine.arguments.contains("-demo") {
             let preview = Session(restore: false)
             preview.preview()
+            if CommandLine.arguments.contains("-daily") { preview.arcade = .daily }
+            if CommandLine.arguments.contains("-styles") { preview.showTheme = true }
             if CommandLine.arguments.contains("-glow") { preview.arcade = .glow }
             if CommandLine.arguments.contains("-arcade") { preview.arcade = .games }
             return preview
@@ -20,6 +22,7 @@ import SafariServices
 
     var body: some Scene {
         WindowGroup {
+            let ink = session.theme.ink
             GeometryReader { safe in
                 let insets = safe.safeAreaInsets
                 GeometryReader { full in
@@ -40,10 +43,12 @@ import SafariServices
                 .ignoresSafeArea(.container, edges: .horizontal)
             }
             .font(.system(.body, design: .monospaced))
-            .foregroundStyle(Ink.white)
-            .tint(Ink.green)
-            .background(Ink.bg.ignoresSafeArea())
+            .foregroundStyle(ink.text)
+            .tint(ink.accent)
+            .background(ink.bg.ignoresSafeArea())
+            .environment(\.ink, ink)
             .preferredColorScheme(.dark)
+            .onChange(of: session.theme) { UserDefaults.standard.set(session.theme.rawValue, forKey: "terminalTheme") }
             .onChange(of: session.login?.id) { browser = session.login }
             .sheet(item: $browser) { ticket in
                 VStack(spacing: 8) {

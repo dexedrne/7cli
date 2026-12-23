@@ -1,13 +1,14 @@
 import Foundation
 
 enum Arcade: String, Identifiable, CaseIterable {
-    case games, glow, saloon, radtap, radzombies, radpayne, shitbox, spidertag
+    case games, glow, daily, saloon, radtap, radzombies, radpayne, shitbox, spidertag
 
     var id: Self { self }
     var title: String {
         switch self {
         case .games: "Arcade"
         case .glow: "Glowbug"
+        case .daily: "Daily Glow"
         case .saloon: "SALOON"
         case .radtap: "RADTAP"
         case .radzombies: "RadZombies"
@@ -19,7 +20,7 @@ enum Arcade: String, Identifiable, CaseIterable {
 
     var url: URL? {
         switch self {
-        case .games, .glow: nil
+        case .games, .glow, .daily: nil
         case .saloon: URL(string: "https://saloon.cards/")
         default: URL(string: "https://\(rawValue).vyvanse.beer/")
         }
@@ -59,6 +60,8 @@ struct GlowRun {
         ".....*/.*##**/##*..#/#.#.../.....*/.@...#",
         "..#..*/..*.##/...#../#..*../*...#*/...@*.",
     ]
+    static var today: Int { Int(Date.now.timeIntervalSince1970 / 86400) }
+    let day: Int?
     let level: Int
     let walls: Set<Int>
     let total: Int
@@ -66,23 +69,31 @@ struct GlowRun {
     private var history: [(Position, Direction)] = []
     var moves: Int { history.count }
     var cleared: Bool { position.lights.isEmpty }
-    var save: String { String(level) + "/" + history.map { String($0.1.rawValue) }.joined() }
+    var save: String { String(day ?? level) + "/" + history.map { String($0.1.rawValue) }.joined() }
 
-    init(level: Int = 0) {
-        self.level = Self.boards.indices.contains(level) ? level : 0
-        let cells = Array(Self.boards[self.level].filter { $0 != "/" })
+    init(level: Int = 0, day: Int? = nil) {
+        self.day = day
+        let index = day.map { ($0 % Self.boards.count) * 7 % Self.boards.count } ?? level
+        self.level = Self.boards.indices.contains(index) ? index : 0
+        var cells = Array(Self.boards[self.level].filter { $0 != "/" })
+        // Cycle through all eight grid symmetries without changing the optimal route length.
+        if let day {
+            let variant = (day / Self.boards.count) % 8
+            if variant >= 4 { cells = (0..<36).map { cells[$0 / 6 * 6 + 5 - $0 % 6] } }
+            for _ in 0..<(variant & 3) {
+                cells = (0..<36).map { cells[(5 - $0 % 6) * 6 + $0 / 6] }
+            }
+        }
         walls = Set(cells.indices.filter { cells[$0] == "#" })
         position = Position(bug: cells.firstIndex(of: "@")!, lights: Set(cells.indices.filter { cells[$0] == "*" }))
         total = position.lights.count
     }
 
-    init(saved: String) {
+    init(saved: String, day: Int? = nil) {
         let parts = saved.split(separator: "/", maxSplits: 1, omittingEmptySubsequences: false)
-        guard parts.count == 2, let level = Int(parts[0]), Self.boards.indices.contains(level) else {
-            self.init()
-            return
-        }
-        self.init(level: level)
+        let id = parts.first.flatMap { Int($0) }
+        self.init(level: id ?? 0, day: day)
+        guard parts.count == 2, id == (day ?? level) else { return }
         for digit in parts[1] {
             guard let n = digit.wholeNumberValue, let direction = Direction(rawValue: n) else { break }
             slide(direction)
@@ -133,5 +144,25 @@ struct GlowRun {
             i += 1
         }
         return []
+    }
+}
+
+struct GlowStreak: Codable {
+    var lastDay: Int?
+    var count = 0
+    var best = 0
+
+    mutating func finish(day: Int, moves: Int) {
+        if lastDay == day {
+            best = min(best, moves)
+        } else if lastDay == nil || day > (lastDay ?? day) {
+            count = lastDay == day - 1 ? count + 1 : 1
+            lastDay = day
+            best = moves
+        }
+    }
+
+    func current(on day: Int) -> Int {
+        lastDay == day || lastDay == day - 1 ? count : 0
     }
 }

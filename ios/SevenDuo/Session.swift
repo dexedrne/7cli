@@ -52,6 +52,8 @@ final class Session {
     }
     var reply: Message?
     var query = ""
+    var theme = TerminalTheme(rawValue: UserDefaults.standard.string(forKey: "terminalTheme") ?? "") ?? .classic
+    var showTheme = false
     var showHelp = false
     var showWho = false
     var arcade: Arcade?
@@ -170,6 +172,7 @@ final class Session {
         status = nil
         working = false
         fetching = false
+        showTheme = false
         showHelp = false
         showWho = false
         arcade = nil
@@ -398,10 +401,11 @@ final class Session {
         var target = standalone ? nil : selected
         var body = line
         switch command {
-        case "/games", "/play", "/glow":
+        case "/games", "/play", "/glow", "/daily":
             let name = rest.trimmingCharacters(in: .whitespaces).lowercased()
-            guard let choice = Arcade(rawValue: name.isEmpty ? (command == "/glow" ? "glow" : "games") : name),
-                  command != "/glow" || name.isEmpty else {
+            let direct = command == "/glow" || command == "/daily"
+            let destination = direct ? String(command.dropFirst()) : (name.isEmpty ? "games" : name)
+            guard let choice = Arcade(rawValue: destination), !direct || name.isEmpty else {
                 error = "Use /play to see the game list."
                 return
             }
@@ -420,6 +424,11 @@ final class Session {
             draft = ""
             await beetle(BeetleAction(command: command))
             return
+        case "/theme":
+            let name = rest.trimmingCharacters(in: .whitespaces).lowercased()
+            if name.isEmpty { showTheme = true }
+            else if let choice = TerminalTheme(rawValue: name) { theme = choice }
+            else { error = "Choose " + TerminalTheme.allCases.map(\.rawValue).joined(separator: ", "); return }
         case "/help": showHelp = true
         case "/who", "/muted": showWho = true
         case "/mute", "/unmute":

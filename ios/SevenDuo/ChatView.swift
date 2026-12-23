@@ -1,9 +1,12 @@
 import SwiftUI
 
 struct ChatView: View {
+    @Environment(\.ink) private var ink
     @Bindable var session: Session
     let edge: StatusEdge?
     @AppStorage("layout") private var preference = Mode.auto
+    @AppStorage("chatStyle") private var style = ChatStyle.standard
+    @AppStorage("showTimestamps") private var timestamps = true
     @State private var bottom = true
     @State private var lastSeenID: String?
     @State private var openingSearch = false
@@ -28,7 +31,7 @@ struct ChatView: View {
                         }
                     }
                     .padding(edge?.leading == true ? .leading : .trailing, edge?.width ?? 0)
-                    .background(Ink.bar)
+                    .background(ink.bar)
                     history(matches, wide: panes.first.width >= 545, status: terminal ? edge : nil)
                     if terminal { Color.clear.frame(height: terminalControlsHeight) }
                 }
@@ -43,7 +46,7 @@ struct ChatView: View {
                         roster
                         if panes.second.height > 430, let target = session.reply ?? matches.last {
                             VStack(alignment: .leading, spacing: 9) {
-                                Text(session.reply == nil ? "latest" : "replying to").foregroundStyle(Ink.dim)
+                                Text(session.reply == nil ? "latest" : "replying to").foregroundStyle(ink.dim)
                                 speaker(target.handle) + Text(": ") + Text(verbatim: target.text)
                                 HStack(spacing: 0) {
                                     ForEach(Reaction.choices, id: \.self) { emoji in
@@ -51,7 +54,7 @@ struct ChatView: View {
                                             .font(.title2).frame(maxWidth: .infinity, minHeight: 44)
                                     }
                                 }
-                            }.lineLimit(2).font(.footnote.monospaced()).padding(12).background(Ink.bar)
+                            }.lineLimit(2).font(.footnote.monospaced()).padding(12).background(ink.bar)
                         }
                     }
                     if terminal ? controls.width > 535 && controls.height > 430 : controls.height >= 188 {
@@ -73,7 +76,7 @@ struct ChatView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .background(alignment: .bottom) {
                 if panes.mode == .terminal && panes.first.maxY == proxy.size.height {
-                    Ink.bar.frame(height: proxy.safeAreaInsets.bottom)
+                    ink.bar.frame(height: proxy.safeAreaInsets.bottom)
                         .offset(y: proxy.safeAreaInsets.bottom)
                 }
             }
@@ -82,10 +85,13 @@ struct ChatView: View {
             ArcadeView(game: game, offline: session.demo)
         }
         .sheet(isPresented: $session.showBeetle) { BeetleView(session: session) }
+        .sheet(isPresented: $session.showTheme) {
+            StylePicker(session: session, style: $style, timestamps: $timestamps)
+        }
         .sheet(isPresented: $session.showHelp) { commands }
         .sheet(isPresented: $session.showWho) {
             VStack { TitleBar(label: "/who · recent speakers"); roster }
-                .padding(.top).background(Ink.bg).presentationDetents([.medium, .large])
+                .padding(.top).background(ink.bg).presentationDetents([.medium, .large])
         }
         .confirmationDialog("Sign out of 777 on this phone?", isPresented: $session.confirmLogout) {
             Button("Sign out", role: .destructive) { Task { await session.logout() } }
@@ -95,17 +101,18 @@ struct ChatView: View {
     private func toolbar(_ mode: Mode, width: CGFloat) -> some View {
         HStack(spacing: 8) {
             Text("7CLI").bold()
-            if width > 370 { Text("/global").foregroundStyle(Ink.dim) }
+            if width > 370 { Text("/global").foregroundStyle(ink.dim) }
             Spacer()
             Text(session.demo ? "[preview]" : (session.status == nil ? "[\(mode.rawValue.lowercased())]" : "[retrying]"))
-                .foregroundStyle(session.demo || session.status != nil ? Ink.pink : Ink.green)
+                .foregroundStyle(session.demo || session.status != nil ? ink.alert : ink.accent)
             Button { choose("/play") } label: {
-                Image(systemName: "gamecontroller.fill").foregroundStyle(Ink.cyan).frame(width: 44, height: 44)
+                Image(systemName: "gamecontroller.fill").foregroundStyle(ink.link).frame(width: 44, height: 44)
             }.accessibilityLabel("Play games")
             Button { openingSearch = true } label: {
                 Image(systemName: "magnifyingglass").frame(width: 44, height: 44)
             }.accessibilityLabel("Search loaded chat")
             Menu {
+                Button("Themes & chat style", systemImage: "paintpalette") { session.showTheme = true }
                 Button("Commands", systemImage: "terminal") { session.showHelp = true }
                 Button("BeetleGame", systemImage: "ant.fill") { Task { await session.beetle() } }
                 Button("Recent speakers", systemImage: "person.2") { session.showWho = true }
@@ -124,12 +131,12 @@ struct ChatView: View {
         }
         .lineLimit(1).minimumScaleFactor(0.75)
         .font(.system(.subheadline, design: .monospaced))
-        .padding(.leading, 14).padding(.trailing, 3).background(Ink.bar)
+        .padding(.leading, 14).padding(.trailing, 3).background(ink.bar)
     }
 
     private func searchBar(count: Int) -> some View {
         HStack(spacing: 8) {
-            Text("/find").foregroundStyle(Ink.green)
+            Text("/find").foregroundStyle(ink.accent)
             TextField("text or ~user", text: $session.query)
                 .autocorrectionDisabled().textInputAutocapitalization(.never)
                 .focused($searching).submitLabel(.search)
@@ -137,7 +144,7 @@ struct ChatView: View {
                 .onAppear {
                     if openingSearch { searching = true; openingSearch = false }
                 }
-            Text("\(count)").foregroundStyle(Ink.dim).accessibilityLabel("\(count) matches")
+            Text("\(count)").foregroundStyle(ink.dim).accessibilityLabel("\(count) matches")
             Button { searching = false; session.query = "" } label: {
                 Image(systemName: "xmark").frame(width: 44, height: 44)
             }.accessibilityLabel("Close search")
@@ -155,7 +162,7 @@ struct ChatView: View {
                     }
                     if filtered.isEmpty {
                         Text(session.query.isEmpty ? "waiting for chat…" : "no matches in loaded chat")
-                            .foregroundStyle(Ink.dim).padding()
+                            .foregroundStyle(ink.dim).padding()
                     }
                     ForEach(filtered) { message in
                         row(message, wide: wide, status: status)
@@ -187,7 +194,7 @@ struct ChatView: View {
                 if !bottom {
                     let count = Message.newCount(in: filtered, after: lastSeenID)
                     Button(count > 0 ? "↓ \(count) new" : "↓ latest") { scroll.scrollTo("end", anchor: .bottom) }
-                        .font(.system(.caption, design: .monospaced)).padding(10).background(Ink.bar).padding(6)
+                        .font(.system(.caption, design: .monospaced)).padding(10).background(ink.bar).padding(6)
                 }
             }
             .scrollDismissesKeyboard(.interactively)
@@ -208,15 +215,15 @@ struct ChatView: View {
                 prefix = prefix + Text("[\(String(name.prefix(8)))] ").foregroundColor(Color(hex: tag.colour ?? "64df83"))
             }
         }
-        return prefix + Text("~\(handle)").foregroundColor(own ? Ink.green : Ink.name(handle))
+        return prefix + Text("~\(handle)").foregroundColor(own ? ink.accent : ink.name(handle))
     }
 
     private func row(_ message: Message, wide: Bool, status: StatusEdge?) -> some View {
         let parent = message.reply.flatMap { session.visibleMessage($0) }
         return HStack(alignment: .top, spacing: 9) {
-            if status == nil && (wide || message.date != nil) {
+            if timestamps && status == nil && (wide || message.date != nil) {
                 Text(timestamp(message)).font(.system(.caption, design: .monospaced))
-                    .foregroundStyle(Ink.dim).padding(.top, 2)
+                    .foregroundStyle(ink.dim).padding(.top, 2)
             }
             VStack(alignment: .leading, spacing: 4) {
                 Group {
@@ -226,10 +233,10 @@ struct ChatView: View {
                 if let id = message.reply {
                     Button(parent.map { "↩ ~\($0.handle)  \($0.text)" } ?? "↩ #\(id)") {
                         reveal(id)
-                    }.disabled(parent == nil).lineLimit(1).foregroundStyle(Ink.dim).font(.caption.monospaced())
+                    }.disabled(parent == nil).lineLimit(1).foregroundStyle(ink.dim).font(.caption.monospaced())
                 }
                 ForEach(message.media.compactMap(\.link), id: \.self) { url in
-                    Link("[file] \(url.host() ?? "") ↗", destination: url).lineLimit(1).foregroundStyle(Ink.cyan)
+                    Link("[file] \(url.host() ?? "") ↗", destination: url).lineLimit(1).foregroundStyle(ink.link)
                 }
                 if !message.reactions.isEmpty {
                     ScrollView(.horizontal, showsIndicators: false) {
@@ -239,8 +246,8 @@ struct ChatView: View {
                                     Task { await session.react(reaction.emoji, to: message) }
                                 }
                                 .font(.footnote.monospaced()).padding(.vertical, 5).padding(.horizontal, 6)
-                                .foregroundStyle(session.reacted(reaction.emoji, to: message) ? Ink.green : Ink.white)
-                                .background(Ink.bar)
+                                .foregroundStyle(session.reacted(reaction.emoji, to: message) ? ink.accent : ink.text)
+                                .background(ink.bar)
                             }
                         }
                     }.fixedSize(horizontal: false, vertical: true)
@@ -252,18 +259,18 @@ struct ChatView: View {
         .padding(.horizontal, 13)
         .padding(status?.leading == true ? .leading : .trailing, status?.width ?? 0)
         .overlay(alignment: status?.leading == true ? .topLeading : .topTrailing) {
-            if let status {
+            if timestamps, let status {
                 Text(timestamp(message)).font(.system(.caption, design: .monospaced))
-                    .foregroundStyle(Ink.dim).lineLimit(1).minimumScaleFactor(0.7)
+                    .foregroundStyle(ink.dim).lineLimit(1).minimumScaleFactor(0.7)
                     .frame(width: status.width).padding(.top, 2)
                     .visualEffect { view, geometry in
                         view.opacity(geometry.frame(in: .named("terminal")).minY < status.bottom ? 0 : 1)
                     }
             }
         }
-        .padding(.vertical, wide ? 9 : 7)
-        .font(.system(.subheadline, design: .monospaced))
-        .background(focusedMessage == message.id ? Ink.green.opacity(0.18) : session.reply?.id == message.id ? Ink.bar : Ink.bg)
+        .padding(.vertical, style.spacing(wide: wide))
+        .font(style.font)
+        .background(focusedMessage == message.id ? ink.accent.opacity(0.18) : session.reply?.id == message.id ? ink.bar : ink.bg)
         .contentShape(Rectangle())
         .onTapGesture { session.reply = message }
         .contextMenu {
@@ -293,13 +300,13 @@ struct ChatView: View {
 
     private var composer: some View {
         VStack(spacing: 0) {
-            Rectangle().fill(Ink.rule).frame(height: 1)
+            Rectangle().fill(ink.rule).frame(height: 1)
             if let warning = session.error ?? session.status {
                 Button {
                     if session.error != nil { session.error = nil } else { Task { await session.refresh() } }
                 } label: {
                     Text(warning + (session.error == nil ? " ↻" : " ×"))
-                        .foregroundStyle(Ink.pink).font(.footnote.monospaced()).lineLimit(2).padding(7)
+                        .foregroundStyle(ink.alert).font(.footnote.monospaced()).lineLimit(2).padding(7)
                 }
             }
             if session.hasParkedDraft {
@@ -311,7 +318,7 @@ struct ChatView: View {
             }
             HStack(spacing: 8) {
                 Button { session.showHelp = true } label: {
-                    Text("~\(session.handle ?? "")>").bold().foregroundStyle(Ink.green)
+                    Text("~\(session.handle ?? "")>").bold().foregroundStyle(ink.accent)
                         .lineLimit(1).truncationMode(.middle).frame(minHeight: 44)
                 }.accessibilityLabel("Show slash commands")
                 TextField("message or /help", text: $session.draft)
@@ -320,15 +327,15 @@ struct ChatView: View {
                     .submitLabel(.send).onSubmit { typing = true; Task { await session.submit() } }
                 Button { Task { await session.submit() } } label: {
                     Image(systemName: session.working ? "ellipsis" : "return")
-                        .font(.headline.bold()).foregroundStyle(Ink.bg)
-                        .frame(width: 44, height: 40).background(Ink.green)
+                        .font(.headline.bold()).foregroundStyle(ink.bg)
+                        .frame(width: 44, height: 40).background(ink.accent)
                 }.accessibilityLabel("Send").disabled(session.working)
             }.padding(.leading, 13).padding(.trailing, 8).padding(.vertical, 6)
-        }.background(Ink.bar)
+        }.background(ink.bar)
     }
 
     private var shortcuts: some View {
-        let keys = ["/play", "/r", "/help", "/react", "/cd", "/who", "/find", "/roll", "/flip", "/older", "/claim", "/hunt", "/ubc", "/junk", "/trophy"]
+        let keys = ["/play", "/r", "/help", "/react", "/cd", "/daily", "/who", "/find", "/roll", "/flip", "/older", "/claim", "/hunt", "/ubc", "/junk", "/trophy", "/theme"]
         return ViewThatFits(in: .horizontal) {
             shortcutRow(keys, count: 8)
             shortcutRow(keys, count: 4)
@@ -343,8 +350,8 @@ struct ChatView: View {
     private func shortcutRow(_ keys: [String], count: Int) -> some View {
         HStack(spacing: 8) {
             ForEach(keys.prefix(count), id: \.self) { cmd in
-                Button(cmd) { choose(cmd) }.foregroundStyle(Ink.cyan)
-                    .padding(.horizontal, 11).frame(minHeight: 40).background(Ink.bar)
+                Button(cmd) { choose(cmd) }.foregroundStyle(ink.link)
+                    .padding(.horizontal, 11).frame(minHeight: 40).background(ink.bar)
             }
             if count < keys.count {
                 Menu {
@@ -352,7 +359,7 @@ struct ChatView: View {
                         Button(cmd) { choose(cmd) }
                     }
                 } label: {
-                    Image(systemName: "ellipsis").frame(width: 44, height: 40).background(Ink.bar)
+                    Image(systemName: "ellipsis").frame(width: 44, height: 40).background(ink.bar)
                 }.accessibilityLabel("More shortcuts")
             }
         }.fixedSize(horizontal: true, vertical: false)
@@ -361,12 +368,13 @@ struct ChatView: View {
     private func choose(_ command: String) {
         session.showHelp = false
         switch command {
-        case "/play", "/glow":
+        case "/play", "/glow", "/daily":
             typing = false
-            session.arcade = command == "/glow" ? .glow : .games
+            session.arcade = Arcade(rawValue: String(command.dropFirst())) ?? .games
         case "/find":
             if session.query.isEmpty { openingSearch = true } else { searching = true }
         case "/cd", "/inventory": Task { await session.beetle() }
+        case "/theme": session.showTheme = true
         case "/who": session.showWho = true
         case "/help": session.showHelp = true
         case "/older": Task { await session.refresh(older: true) }
@@ -392,7 +400,7 @@ struct ChatView: View {
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(session.muted.sorted(), id: \.self) { handle in
                     Button("Unmute ~\(handle)") { session.setMuted(handle, false) }
-                        .frame(minHeight: 44).foregroundStyle(Ink.dim)
+                        .frame(minHeight: 44).foregroundStyle(ink.dim)
                 }
                 ForEach(speakers, id: \.self) { handle in
                     Button {
@@ -402,7 +410,7 @@ struct ChatView: View {
                         HStack {
                             speaker(handle).bold()
                             Spacer()
-                            Image(systemName: "arrowshape.turn.up.left").foregroundStyle(Ink.dim)
+                            Image(systemName: "arrowshape.turn.up.left").foregroundStyle(ink.dim)
                         }.frame(minHeight: 44).contentShape(Rectangle())
                     }.accessibilityLabel("Reply to \(handle)")
                     invites(handle)
@@ -413,7 +421,8 @@ struct ChatView: View {
 
     private var commands: some View {
         let rows = [
-            ("/play", "arcade · /games"), ("/glow", "Glowbug · offline"),
+            ("/theme", "colors & chat style"),
+            ("/play", "arcade · /games"), ("/glow", "Glowbug · offline"), ("/daily", "Daily Glow · streak"),
             ("/r", "[~user] message"), ("/react", "[~user] 1–5   😹 🤍 👍 😮 🔥"),
             ("/who", "recent speakers"), ("/find", "search loaded chat"), ("/older", "earlier messages"),
             ("/cd", "BeetleGame · /cooldowns"), ("/inventory", "items · /inv"),
@@ -432,19 +441,20 @@ struct ChatView: View {
                         HStack {
                             Text(item.0).bold()
                             Spacer()
-                            Text(item.1).foregroundStyle(Ink.white)
+                            Text(item.1).foregroundStyle(ink.text)
                         }.padding(.horizontal).frame(minHeight: 46).contentShape(Rectangle())
                     }
                 }
                 Text("Tap a line to reply. Hold to react or copy.")
-                    .foregroundStyle(Ink.dim).padding()
+                    .foregroundStyle(ink.dim).padding()
                 Credits().padding(.vertical, 20)
             }
-        }.padding(.top).font(.system(.subheadline, design: .monospaced)).background(Ink.bg)
+        }.padding(.top).font(.system(.subheadline, design: .monospaced)).background(ink.bg)
     }
 }
 
 private struct Keypad: View {
+    @Environment(\.ink) private var ink
     let session: Session
     @State private var caps = false
     @State private var symbols = false
@@ -477,9 +487,90 @@ private struct Keypad: View {
 
     private func key(_ value: String, label: String? = nil, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text(value).lineLimit(1).minimumScaleFactor(0.65).foregroundStyle(Ink.white)
+            Text(value).lineLimit(1).minimumScaleFactor(0.65).foregroundStyle(ink.text)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(RoundedRectangle(cornerRadius: 5).fill(Ink.bar))
+                .background(RoundedRectangle(cornerRadius: 5).fill(ink.bar))
         }.accessibilityLabel(label ?? value)
+    }
+}
+
+private enum ChatStyle: String, CaseIterable {
+    case compact, standard, large
+
+    var font: Font {
+        switch self {
+        case .compact: .footnote.monospaced()
+        case .standard: .subheadline.monospaced()
+        case .large: .body.monospaced()
+        }
+    }
+
+    func spacing(wide: Bool) -> CGFloat {
+        switch self {
+        case .compact: 3
+        case .standard: wide ? 9 : 7
+        case .large: 11
+        }
+    }
+}
+
+private struct StylePicker: View {
+    @Bindable var session: Session
+    @Binding var style: ChatStyle
+    @Binding var timestamps: Bool
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        let ink = session.theme.ink
+        VStack(spacing: 0) {
+            HStack {
+                Text("7CLI /theme").bold()
+                Spacer()
+                Button("Done") { dismiss() }.frame(minHeight: 48)
+            }.padding(.horizontal).background(ink.bar)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    VStack(alignment: .leading, spacing: style.spacing(wide: false) * 2) {
+                        HStack(spacing: 8) {
+                            if timestamps { Text("12:07").foregroundStyle(ink.dim) }
+                            Text("~iris").foregroundStyle(ink.link).bold()
+                            Text("one more game?")
+                        }
+                        Text("~you> /play ▉").foregroundStyle(ink.accent)
+                    }
+                    .font(style.font).frame(maxWidth: .infinity, minHeight: 78, alignment: .leading)
+                    .padding(.horizontal, 12).background(ink.bar, in: RoundedRectangle(cornerRadius: 9))
+                    Text("COLOR").font(.caption).tracking(2).foregroundStyle(ink.dim)
+                    ForEach(TerminalTheme.allCases, id: \.self) { choice in
+                        let sample = choice.ink
+                        Button {
+                            session.theme = choice
+                        } label: {
+                            HStack(spacing: 10) {
+                                Text("~>").bold().foregroundStyle(sample.accent)
+                                Text(choice.title).foregroundStyle(sample.text)
+                                Spacer()
+                                ForEach([sample.accent, sample.link, sample.alert], id: \.self) { color in
+                                    Circle().fill(color).frame(width: 12, height: 12)
+                                }
+                                Image(systemName: session.theme == choice ? "checkmark.circle.fill" : "circle")
+                                    .foregroundStyle(session.theme == choice ? sample.accent : sample.dim)
+                            }
+                            .padding(.horizontal, 12).frame(minHeight: 46).background(sample.bar)
+                            .clipShape(RoundedRectangle(cornerRadius: 8))
+                        }.buttonStyle(.plain).accessibilityLabel(choice.title)
+                            .accessibilityAddTraits(session.theme == choice ? .isSelected : [])
+                    }
+                    Text("CHAT SIZE").font(.caption).tracking(2).foregroundStyle(ink.dim)
+                    Picker("Chat size", selection: $style) {
+                        ForEach(ChatStyle.allCases, id: \.self) { value in
+                            Text(value.rawValue.capitalized).tag(value)
+                        }
+                    }.pickerStyle(.segmented)
+                    Toggle("Timestamps", isOn: $timestamps).frame(minHeight: 44)
+                }.frame(maxWidth: 510).padding()
+            }
+        }.font(.subheadline.monospaced()).foregroundStyle(ink.text).tint(ink.accent)
+            .background(ink.bg.ignoresSafeArea()).preferredColorScheme(.dark)
     }
 }

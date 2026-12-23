@@ -187,6 +187,12 @@ func outgoingText(_ input: String) throws -> String {
     }
 }
 
+enum TerminalTheme: String, CaseIterable {
+    case classic, sakura, amber, ice, oled
+
+    var title: String { self == .oled ? "OLED" : rawValue.capitalized }
+}
+
 enum Mode: String, CaseIterable { case auto = "Auto", terminal = "Terminal", flex = "Flex", book = "Book" }
 
 struct StatusEdge: Equatable {

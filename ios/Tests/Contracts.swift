@@ -128,6 +128,24 @@ private final class Mock: URLProtocol, @unchecked Sendable {
             for _ in path { restored.undo() }
             precondition(restored.position == start && restored.moves == 0)
         }
+        precondition(GlowRun(saved: "").save == "0/")
+        for day in 21000..<(21000 + GlowRun.boards.count * 8) {
+            var daily = GlowRun(saved: "", day: day)
+            let path = daily.solution()
+            precondition(path.count == GlowRun(level: daily.level).solution().count)
+            for turn in path { daily.slide(turn) }
+            precondition(daily.cleared && GlowRun(saved: daily.save, day: day).cleared)
+            precondition(GlowRun(saved: daily.save, day: day + 1).moves == 0)
+        }
+        var streak = GlowStreak()
+        streak.finish(day: 30, moves: 9)
+        streak.finish(day: 30, moves: 7)
+        streak.finish(day: 30, moves: 8)
+        precondition(streak.current(on: 31) == 1 && streak.best == 7)
+        streak.finish(day: 31, moves: 12)
+        precondition(streak.current(on: 31) == 2 && streak.best == 12 && streak.current(on: 33) == 0)
+        streak.finish(day: 33, moves: 6)
+        precondition(streak.current(on: 33) == 1)
         var blocked = GlowRun()
         blocked.slide(.left)
         precondition(blocked.moves == 0 && GlowRun(saved: "-3/bad").level == 0)
@@ -141,6 +159,21 @@ private final class Mock: URLProtocol, @unchecked Sendable {
         let s = Session(client: client, restore: false)
         s.preview()
         precondition(s.demo && s.messages.count == 15)
+        s.draft = "/theme"
+        await s.submit()
+        precondition(s.showTheme && s.draft.isEmpty)
+        s.showTheme = false
+        for theme in TerminalTheme.allCases {
+            s.draft = "/theme " + theme.rawValue.uppercased()
+            await s.submit()
+            precondition(s.theme == theme && s.draft.isEmpty && s.error == nil)
+        }
+        for command in ["/daily", "/play daily"] {
+            s.draft = command
+            await s.submit()
+            precondition(s.arcade == .daily && s.draft.isEmpty)
+            s.arcade = nil
+        }
         s.draft = "half written"
         s.reply = s.messages.last
         for command in ["/play", "/games", "/glow", "/play glow"] {
@@ -150,7 +183,7 @@ private final class Mock: URLProtocol, @unchecked Sendable {
             precondition(s.reply?.id == "15" && s.draft == "half written")
             s.arcade = nil
         }
-        for invalid in ["/play https://example.org", "/play saloon", "/glow now"] {
+        for invalid in ["/play https://example.org", "/play saloon", "/glow now", "/daily now", "/theme invalid"] {
             s.draft = invalid
             await s.submit()
             precondition(s.arcade == nil && s.error != nil && s.draft == invalid)
@@ -398,6 +431,6 @@ private final class Mock: URLProtocol, @unchecked Sendable {
         live.cancel()
         await live.value
         q.check()
-        print("PASS · Arcade, Glowbug, BeetleGame, layouts, preview, search, unread count, mute, shortcut drafts, sign-in retry, token rotation, 401, gap recovery, history, replies, reactions and logout")
+        print("PASS · Themes, Daily Glow, streaks, Arcade, Glowbug, BeetleGame, layouts, preview, search, unread count, mute, shortcut drafts, sign-in retry, token rotation, 401, gap recovery, history, replies, reactions and logout")
     }
 }

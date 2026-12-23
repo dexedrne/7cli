@@ -1,19 +1,41 @@
 import SwiftUI
 
-enum Ink {
-    static let bg = Color(hex: "141620")
-    static let bar = Color(hex: "1f2231")
-    static let rule = Color(hex: "363c51")
-    static let white = Color(hex: "eff1f7")
-    static let dim = Color(hex: "9da6bf")
-    static let green = Color(hex: "64df83")
-    static let pink = Color(hex: "ffa6b7")
-    static let cyan = Color(hex: "65dbd6")
-    static let palette = [cyan, pink, Color(hex: "ffc960"), Color(hex: "a7baff"), Color(hex: "d999ff")]
+struct Ink {
+    let bg, bar, rule, text, dim, accent, alert, link: Color
+    let palette: [Color]
 
-    static func name(_ handle: String) -> Color {
+    init(_ bg: String, _ bar: String, _ rule: String, _ text: String, _ dim: String,
+         _ accent: String, _ alert: String, _ link: String, _ violet: String) {
+        self.bg = Color(hex: bg)
+        self.bar = Color(hex: bar)
+        self.rule = Color(hex: rule)
+        self.text = Color(hex: text)
+        self.dim = Color(hex: dim)
+        self.accent = Color(hex: accent)
+        self.alert = Color(hex: alert)
+        self.link = Color(hex: link)
+        palette = [self.link, self.alert, Color(hex: "ffc960"), Color(hex: violet), Color(hex: "d999ff")]
+    }
+
+    func name(_ handle: String) -> Color {
         palette[handle.utf8.reduce(0) { ($0 * 31 + Int($1)) % palette.count }]
     }
+}
+
+extension TerminalTheme {
+    var ink: Ink {
+        switch self {
+        case .classic: Ink("141620","1f2231","363c51","eff1f7","9da6bf","64df83","ffa6b7","65dbd6","a7baff")
+        case .sakura: Ink("20131f","331f32","5c3755","fff1f6","d4aec6","ff9fc9","ffb199","94e1da","cbb5ff")
+        case .amber: Ink("160f08","2b1e0e","594122","ffe8bd","d3b785","ffbd55","ffa184","c6de92","f9da99")
+        case .ice: Ink("071422","10283d","24516b","e6f5ff","a1bfd6","6be5ff","ffa6bf","a6bdff","95eccc")
+        case .oled: Ink("000000","111111","343434","ffffff","aeafb5","c1ff58","ff8c94","75dfff","bdadff")
+        }
+    }
+}
+
+extension EnvironmentValues {
+    @Entry var ink = TerminalTheme.classic.ink
 }
 
 extension Color {
@@ -25,6 +47,7 @@ extension Color {
 }
 
 struct PixelTitle: View {
+    @Environment(\.ink) private var ink
     var body: some View {
         Canvas { context, size in
             let rows = [
@@ -38,7 +61,7 @@ struct PixelTitle: View {
             for (y, row) in rows.enumerated() {
                 for (x, bit) in row.enumerated() where bit == "1" {
                     let r = CGRect(x: CGFloat(x) * u, y: CGFloat(y) * u, width: u + 0.2, height: u + 0.2)
-                    context.fill(Path(r), with: .color(x < 5 ? Ink.green : Ink.white))
+                    context.fill(Path(r), with: .color(x < 5 ? ink.accent : ink.text))
                 }
             }
         }
@@ -48,27 +71,29 @@ struct PixelTitle: View {
 }
 
 struct TitleBar: View {
+    @Environment(\.ink) private var ink
     var label: String
     var body: some View {
         HStack(spacing: 6) {
             ForEach(0..<3) { i in
-                Circle().fill(i == 0 ? Ink.green : Ink.rule).frame(width: 9, height: 9)
+                Circle().fill(i == 0 ? ink.accent : ink.rule).frame(width: 9, height: 9)
             }
             Spacer()
             Text(label).font(.system(.caption, design: .monospaced)).lineLimit(1)
             Spacer()
-            Text("✿").foregroundStyle(Ink.pink).font(.title3).frame(width: 39, alignment: .trailing)
-        }.foregroundStyle(Ink.dim).padding(.horizontal, 15).frame(minHeight: 38).background(Ink.bar)
+            Text("✿").foregroundStyle(ink.alert).font(.title3).frame(width: 39, alignment: .trailing)
+        }.foregroundStyle(ink.dim).padding(.horizontal, 15).frame(minHeight: 38).background(ink.bar)
     }
 }
 
 struct Credits: View {
+    @Environment(\.ink) private var ink
     var body: some View {
         VStack(spacing: 6) {
             Link(destination: URL(string: "https://github.com/sneedragon/7cli")!) {
-                Text("Original 7CLI by Sneed (~777) ↗").foregroundStyle(Ink.cyan)
+                Text("Original 7CLI by Sneed (~777) ↗").foregroundStyle(ink.link)
             }
-            Text("Unofficial mobile port · MIT").foregroundStyle(Ink.dim)
+            Text("Unofficial mobile port · MIT").foregroundStyle(ink.dim)
         }.multilineTextAlignment(.center).font(.system(.footnote, design: .monospaced))
     }
 }
@@ -97,6 +122,7 @@ extension GeometryProxy {
 }
 
 struct LoginScreen: View {
+    @Environment(\.ink) private var ink
     let session: Session
     @Binding var browser: Login?
     let edge: StatusEdge?
@@ -133,16 +159,16 @@ struct LoginScreen: View {
         VStack(alignment: .leading, spacing: 0) {
             TitleBar(label: "7cli — remilia.net")
             VStack(alignment: .leading, spacing: 20) {
-                Text("~guest> ").foregroundStyle(Ink.green) + Text("7cli")
+                Text("~guest> ").foregroundStyle(ink.accent) + Text("7cli")
                 PixelTitle().frame(maxWidth: 276)
                 VStack(alignment: .leading, spacing: 7) {
-                    Text("[global] ").foregroundStyle(Ink.green) + Text("remilia.net")
-                    Text("[auth]   ").foregroundStyle(Ink.cyan) + Text("777.network")
-                    Text("[tag]    ").foregroundStyle(Ink.pink) + Text("off · /presence on")
+                    Text("[global] ").foregroundStyle(ink.accent) + Text("remilia.net")
+                    Text("[auth]   ").foregroundStyle(ink.link) + Text("777.network")
+                    Text("[tag]    ").foregroundStyle(ink.alert) + Text("off · /presence on")
                 }.font(.system(.subheadline, design: .monospaced))
-                Text("~guest> ▉").foregroundStyle(Ink.green)
+                Text("~guest> ▉").foregroundStyle(ink.accent)
             }.padding(23)
-        }.overlay(Rectangle().strokeBorder(Ink.rule))
+        }.overlay(Rectangle().strokeBorder(ink.rule))
     }
 
     private var actions: some View {
@@ -156,12 +182,12 @@ struct LoginScreen: View {
                         Text(session.starting ? "Connecting…" : "Sign in with 777")
                         Spacer()
                         Image(systemName: "arrow.up.right")
-                    }.bold().foregroundStyle(Ink.bg).padding(16).background(Ink.green)
+                    }.bold().foregroundStyle(ink.bg).padding(16).background(ink.accent)
                 }.disabled(session.starting)
                 Button("[ Try offline preview ]") { session.preview() }
                     .frame(minHeight: 44).disabled(session.starting)
             }
-            if let error = session.error { Text(error).foregroundStyle(Ink.pink) }
+            if let error = session.error { Text(error).foregroundStyle(ink.alert) }
             Credits().padding(.top, 6)
         }
     }
