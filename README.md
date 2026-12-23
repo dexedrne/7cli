@@ -20,12 +20,12 @@ Open **Try offline preview** and type `/help`. On an unfolded Duo, choose a comm
 | `/help saloon` | Find the game and see how to join a table |
 | `/who` | See recent speakers and available 777 Join links |
 | `/cd` | Check BeetleGame timers and inventory |
-| `/layer` | Play [Layer 777](ios/README.md#layer-777-and-chat) beside chat on an unfolded Duo |
+| `/layer` | Play [Layer 777](ios/README.md#layer-777-and-chat) beside chat. Drag the divider or choose **… → Flex split** |
 | `/play` | Pick from 12 web games or star a favorite |
 | `/draw`, `/daily`, `/glow` | Play Seven Draw or a Glowbug puzzle offline |
 | `/theme remilia` | Switch to the silver and blue theme. Use `/theme classic` for the dark terminal. |
 
-[Download 0.1.9 for iPhone](https://github.com/dexedrne/7cli/releases/tag/mobile-v0.1.9) or [build it in Xcode](ios/README.md#install). The IPA is unsigned and needs your own signing credentials.
+[Download 0.1.10 for iPhone](https://github.com/dexedrne/7cli/releases/tag/mobile-v0.1.10) or [build it in Xcode](ios/README.md#install). The IPA is unsigned and needs your own signing credentials.
 
 ## Contribute from a terminal
 

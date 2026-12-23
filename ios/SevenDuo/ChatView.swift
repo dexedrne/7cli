@@ -17,11 +17,18 @@ struct ChatView: View {
     @State private var focusedMessage: String?
     @FocusState private var typing: Bool
     @State private var expanded = false
+    @State private var keyboardVisible = false
+    @State private var keypadHidden = false
+    @AppStorage("layer.flex") private var layerFlex = false
+    @AppStorage("layer.sideShare") private var sideShare: Double?
+    @AppStorage("layer.flexShare") private var flexShare: Double?
+    @GestureState private var dragging: CGPoint?
     @State private var layerData: WKWebsiteDataStore?
 
     var body: some View {
         GeometryReader { proxy in
-            let layout = LayerLayout(proxy.size, division: proxy.activeFold)
+            let layout = LayerLayout(proxy.size, division: proxy.activeFold, flex: layerFlex,
+                                     sideShare: sideShare, flexShare: flexShare, drag: dragging)
             let bounds = CGRect(origin: .zero, size: proxy.size)
             let split = session.layerOpen && !expanded && !layout.chat.isEmpty
             let showChat = !session.layerOpen || split
@@ -43,10 +50,23 @@ struct ChatView: View {
                     }
                     .frame(width: game.width, height: game.height)
                     .clipped()
+                    .overlay(alignment: .bottomTrailing) {
+                        if keyboardVisible && !showChat {
+                            HideKeyboardButton().background(ink.bar, in: Circle()).padding(6)
+                        }
+                    }
                     .offset(x: game.minX, y: game.minY)
+                    if split && !layout.divider.isEmpty { divider(layout) }
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .coordinateSpace(name: "layerSplit")
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
+            keyboardVisible = true
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+            keyboardVisible = false
         }
         .onChange(of: session.layerOpen, initial: true) { _, open in
             expanded = false
@@ -56,6 +76,31 @@ struct ChatView: View {
                 searching = false
             }
         }
+    }
+
+    private func divider(_ layout: LayerLayout) -> some View {
+        let bar = layout.divider
+        let stacked = layout.stacked
+        let value = stacked ? $flexShare : $sideShare
+        let drag = DragGesture(minimumDistance: 2, coordinateSpace: .named("layerSplit"))
+            .updating($dragging) { move, point, _ in point = move.location }
+            .onEnded { value.wrappedValue = layout.adjustedShare(at: $0.location) }
+        return ink.bar.frame(width: bar.width, height: bar.height)
+            .overlay {
+                Capsule().fill(ink.accent)
+                    .frame(width: stacked ? 58 : 4, height: stacked ? 4 : 58)
+                    .frame(width: stacked ? 88 : 44, height: stacked ? 44 : 88)
+                    .contentShape(Rectangle())
+                    .gesture(drag)
+                    .onTapGesture(count: 2) { value.wrappedValue = nil }
+                    .accessibilityElement()
+                    .accessibilityLabel("Layer 777 size")
+                    .accessibilityValue(Double(layout.share).formatted(.percent.precision(.fractionLength(0))))
+                    .accessibilityAdjustableAction { direction in
+                        value.wrappedValue = layout.steppedShare(direction == .increment ? 0.05 : -0.05)
+                    }
+            }
+            .position(x: bar.midX, y: bar.midY)
     }
 
     private var terminal: some View {
@@ -105,8 +150,9 @@ struct ChatView: View {
                     if terminal ? controls.width > 535 && controls.height > 430 : controls.height >= 188 {
                         shortcuts
                     }
-                    composer
-                    if panes.mode == .flex && controls.height > 292 && !typing && !searching {
+                    let hasKeypad = panes.mode == .flex && controls.height > 292 && !typing && !searching
+                    composer(hasKeypad: hasKeypad)
+                    if hasKeypad && !keypadHidden {
                         Keypad(session: session).padding(.horizontal, 7).padding(.vertical, 5)
                     }
                 }
@@ -188,9 +234,17 @@ struct ChatView: View {
                 Button("Command guide", systemImage: "terminal") { session.showHelp = true }
                 Button("BeetleGame", systemImage: "ant.fill") { Task { await session.beetle() } }
                 Button("Recent speakers", systemImage: "person.2") { session.showWho = true }
-                Picker("Layout", selection: $preference) {
-                    ForEach(Mode.allCases, id: \.self) { mode in Text(mode.rawValue).tag(mode) }
-                }.pickerStyle(.menu)
+                if session.layerOpen {
+                    Toggle("Flex split", isOn: $layerFlex)
+                    Button("Reset divider", systemImage: "arrow.counterclockwise") {
+                        sideShare = nil
+                        flexShare = nil
+                    }
+                } else {
+                    Picker("Layout", selection: $preference) {
+                        ForEach(Mode.allCases, id: \.self) { mode in Text(mode.rawValue).tag(mode) }
+                    }.pickerStyle(.menu)
+                }
                 if session.demo {
                     Button("Exit preview", systemImage: "arrow.left") { Task { await session.logout() } }
                 } else {
@@ -209,7 +263,7 @@ struct ChatView: View {
 
     private func searchBar(count: Int) -> some View {
         HStack(spacing: 8) {
-            Text("/find").foregroundStyle(ink.accent)
+            if searching { HideKeyboardButton() } else { Text("/find").foregroundStyle(ink.accent) }
             TextField("text or ~user", text: $session.query)
                 .autocorrectionDisabled().textInputAutocapitalization(.never)
                 .focused($searching).submitLabel(.search)
@@ -375,7 +429,7 @@ struct ChatView: View {
         return session.demo ? "10:\(40 + (Int(message.id) ?? 0) / 3)" : "--:--"
     }
 
-    private var composer: some View {
+    private func composer(hasKeypad: Bool) -> some View {
         VStack(spacing: 0) {
             Rectangle().fill(ink.rule).frame(height: 1)
             if let warning = session.error ?? session.status {
@@ -402,6 +456,14 @@ struct ChatView: View {
                     .frame(minWidth: 74, maxWidth: .infinity)
                     .autocorrectionDisabled().textInputAutocapitalization(.never).focused($typing)
                     .submitLabel(.send).onSubmit { typing = true; Task { await session.submit() } }
+                if typing || (keyboardVisible && !searching) {
+                    HideKeyboardButton()
+                } else if hasKeypad {
+                    Button { keypadHidden.toggle() } label: {
+                        Image(systemName: keypadHidden ? "keyboard" : "keyboard.chevron.compact.down")
+                            .frame(width: 44, height: 44)
+                    }.accessibilityLabel(keypadHidden ? "Show keypad" : "Hide keypad")
+                }
                 Button { Task { await session.submit() } } label: {
                     Image(systemName: session.working ? "ellipsis" : "return")
                         .font(.headline.bold()).foregroundStyle(ink.bg)
@@ -523,6 +585,7 @@ struct CommandGuide: View {
                 Image(systemName: "magnifyingglass").foregroundStyle(ink.dim)
                 TextField("Search commands or games", text: $session.helpQuery, prompt: Text("Search commands or games").foregroundColor(ink.dim))
                     .autocorrectionDisabled().textInputAutocapitalization(.never).submitLabel(.search).focused($searching)
+                if searching { HideKeyboardButton() }
                 if !session.helpQuery.isEmpty {
                     Button { session.helpQuery = "" } label: {
                         Image(systemName: "xmark.circle.fill").frame(width: 44, height: 44)
@@ -651,6 +714,16 @@ private struct CommandPreview: View {
             }
         }.background(terminal.bar)
         Text("Private preview. Sending runs it again.").font(.footnote.monospaced()).foregroundStyle(ink.dim)
+    }
+}
+
+private struct HideKeyboardButton: View {
+    var body: some View {
+        Button {
+            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        } label: {
+            Image(systemName: "keyboard.chevron.compact.down").frame(width: 44, height: 44)
+        }.accessibilityLabel("Hide keyboard")
     }
 }
 

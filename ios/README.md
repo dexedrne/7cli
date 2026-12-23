@@ -31,6 +31,8 @@ The [mobile downloads](https://github.com/dexedrne/7cli/releases) list each prev
 
 On the Duo, message times use the space beneath the system status area. Hold a line for its time when the clock or camera is in the way. If there’s too little space for every shortcut, the ellipsis at the end of the command row shows the rest.
 
+Tap the **keyboard-down** button beside Send to hide the keyboard without sending your draft. In Flex, the keyboard button also hides and restores the touch keypad.
+
 **… → Layout** lets you try a split on a flat display. A real fold takes priority. Auto uses SwiftUI’s active division region, including its position and width. Book needs space for two columns. A narrow window falls back to the compact terminal. If the system keyboard covers the lower pane, the prompt moves beside the visible chat. Your draft and reply target stay in memory as the layout changes.
 
 ## Appearance
@@ -61,8 +63,12 @@ Tap the controller or enter `/play` to open the arcade. You can also use `/games
 
 *Simulator preview at the unfolded landscape size with sample chat.*
 
-Tap **/layer** or type `/layer` to play [Layer 777](https://remilia.sevensevenseven.net/). On the unfolded Duo, the game opens on the left and global chat stays on the right. In Flex the game sits above chat. On a narrow display the game fills the screen.
+Tap **/layer** or type `/layer` to play [Layer 777](https://remilia.sevensevenseven.net/). On the unfolded Duo, the game opens on the left and global chat stays on the right. On a narrow display the game fills the screen.
 
+- **Resize** by dragging the colored grip between the panes. Double-tap it to reset that split. VoiceOver users can swipe up or down on “Layer 777 size” to adjust it.
+- **Stack** the game above chat with **… → Flex split**. Turn it off to go back to side by side. Each layout remembers its own size. **… → Reset divider** resets both.
+- **Bend the Duo** and the split follows the hinge. The grip returns when you flatten the screen. If typing covers the lower pane, the game and chat share the space above the fold on wide displays.
+- **Hide the keyboard** with the keyboard-down button beside Send. Your message stays in the prompt.
 - Use the arrows in the chat header to expand the game. Tap the split icon to bring chat back without reloading the page.
 - Tap **×** to close the game. Your draft and selected reply stay in the terminal.
 - If the game asks, sign in with RemiliaNET. Layer has its own temporary web session, separate from Safari and your 7CLI login. You may need to sign in again after quitting 7CLI.

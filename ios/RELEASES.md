@@ -1,3 +1,17 @@
+# 7CLI for iPhone 0.1.10 · Adjustable Layer split
+
+```text
+~you> /layer
+```
+
+Drag the colored grip to give Layer 777 more room or widen chat. Double-tap the grip to reset. With VoiceOver, swipe up or down on the grip to adjust the split by five percentage points.
+
+- **… → Flex split** puts the game above chat on a flat Duo. Each layout remembers its own divider position.
+- Half-fold the Duo and the split follows the hinge. If the keyboard covers the lower pane, both views fit above the fold on wide screens.
+- Tap the **keyboard-down** button to hide the keyboard and keep your draft. The Flex touch keypad can hide and come back too.
+
+[Download the unsigned 0.1.10 prerelease](https://github.com/dexedrne/7cli/releases/tag/mobile-v0.1.10) · [Split-screen guide](README.md#layer-777-and-chat)
+
 # 7CLI for iPhone 0.1.9 · Layer 777 and chat
 
 ```text

@@ -48,20 +48,60 @@ enum Arcade: String, Identifiable, CaseIterable {
 struct LayerLayout {
     let game: CGRect
     let chat: CGRect
+    let divider: CGRect
+    let stacked: Bool
+    private static let gap: CGFloat = 8
 
-    init(_ size: CGSize, division: CGRect?) {
-        let panels = Panels(size, division: division, preference: .terminal)
-        if division != nil {
-            game = panels.first
-            chat = panels.second
-        } else if size.width >= 600 {
-            let width = min(410, max(280, (size.width * 0.4).rounded()))
-            game = CGRect(x: 0, y: 0, width: size.width - width - 1, height: size.height)
-            chat = CGRect(x: size.width - width, y: 0, width: width, height: size.height)
-        } else {
-            game = panels.first
-            chat = .zero
+    init(_ size: CGSize, division: CGRect?, flex: Bool = false,
+         sideShare: Double? = nil, flexShare: Double? = nil, drag: CGPoint? = nil) {
+        var area = size
+        if let division {
+            let panels = Panels(size, division: division, preference: .terminal)
+            // A keyboard covering the lower half leaves room for both panes above the hinge.
+            if division.width > division.height && size.height - division.maxY < 180 && division.minY > 0 {
+                area.height = min(size.height, division.minY)
+            } else {
+                game = panels.first
+                chat = panels.second
+                stacked = panels.mode == .flex
+                divider = .zero
+                return
+            }
         }
+
+        stacked = flex && division == nil && area.height >= 360
+        let bounds = CGRect(origin: .zero, size: area)
+        guard area.width >= 600 else {
+            game = bounds
+            chat = .zero
+            divider = .zero
+            return
+        }
+        let edge: CGRectEdge = stacked ? .minYEdge : .minXEdge
+        let span = (stacked ? area.height : area.width) - Self.gap
+        let initial = stacked ? span / 2 : span - min(410, max(280, area.width * 0.4))
+        let saved = stacked ? flexShare : sideShare
+        let position = drag.map { (edge == .minYEdge ? $0.y : $0.x) - Self.gap / 2 }
+        let cut = Self.clamp((position ?? saved.map { span * $0 } ?? initial).rounded(), span: span, stacked: stacked)
+        let (first, rest) = bounds.divided(atDistance: cut, from: edge)
+        game = first
+        (divider, chat) = rest.divided(atDistance: Self.gap, from: edge)
+    }
+
+    private static func clamp(_ value: CGFloat, span: CGFloat, stacked: Bool) -> CGFloat {
+        min(span - (stacked ? 180 : 248), max(stacked ? 160 : 304, value))
+    }
+
+    private var span: CGFloat { stacked ? game.height + chat.height : game.width + chat.width }
+    var share: CGFloat { (stacked ? game.height : game.width) / span }
+
+    func steppedShare(_ delta: CGFloat) -> Double {
+        Self.clamp((share + delta) * span, span: span, stacked: stacked) / span
+    }
+
+    func adjustedShare(at point: CGPoint) -> Double {
+        let position = (stacked ? point.y : point.x) - Self.gap / 2
+        return Self.clamp(position, span: span, stacked: stacked) / span
     }
 }
 

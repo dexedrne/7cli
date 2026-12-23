@@ -94,7 +94,7 @@ private final class Mock: URLProtocol, @unchecked Sendable {
         for size in [screen, landscape, CGSize(width: 669, height: 482), CGSize(width: 951, height: 274)] {
             let layer = LayerLayout(size, division: nil)
             precondition(layer.game.width >= 338 && layer.chat.width >= 280)
-            precondition(layer.game.maxX + 1 == layer.chat.minX && layer.chat.maxX == size.width)
+            precondition(layer.game.maxX == layer.divider.minX && layer.divider.maxX == layer.chat.minX && layer.chat.maxX == size.width)
             precondition(layer.game.height == size.height && layer.chat.height == size.height)
         }
         let folded = LayerLayout(CGSize(width: 466, height: 678), division: nil)
@@ -103,6 +103,31 @@ private final class Mock: URLProtocol, @unchecked Sendable {
         precondition(splitBook.game.maxX == 420 && splitBook.chat.minX == 438)
         let splitFlex = LayerLayout(screen, division: CGRect(x: 0, y: 425, width: 626, height: 40))
         precondition(splitFlex.game == flex.first && splitFlex.chat == flex.second)
+        precondition(splitFlex.divider.isEmpty && splitBook.divider.isEmpty && folded.divider.isEmpty)
+        let wide = LayerLayout(landscape, division: nil)
+        let dragged = wide.adjustedShare(at: CGPoint(x: 665, y: 0))
+        let resized = LayerLayout(landscape, division: nil, sideShare: dragged)
+        precondition(resized.divider.midX == 665 && resized.chat.width == 282)
+        precondition(LayerLayout(landscape, division: nil, drag: CGPoint(x: 665, y: 0)).divider == resized.divider)
+        precondition(wide.steppedShare(0.05) > wide.share && wide.steppedShare(-0.05) < wide.share)
+        let manualFlex = LayerLayout(screen, division: nil, flex: true, sideShare: dragged, flexShare: 0.5)
+        precondition(manualFlex.stacked && manualFlex.divider.midY == 445 && manualFlex.game.width == screen.width)
+        precondition(manualFlex.game.maxY == manualFlex.divider.minY && manualFlex.divider.maxY == manualFlex.chat.minY)
+        let moved = manualFlex.adjustedShare(at: CGPoint(x: 0, y: 555))
+        precondition(LayerLayout(screen, division: nil, flex: true, flexShare: moved).game.height == 551)
+        for x: CGFloat in [-1000, 0, 500, 1400] {
+            let pt = CGPoint(x: x, y: x)
+            let side = LayerLayout(landscape, division: nil, sideShare: wide.adjustedShare(at: pt))
+            precondition(side.game.width >= 304 && side.chat.width >= 248 && side.chat.maxX == landscape.width)
+            let stack = LayerLayout(screen, division: nil, flex: true, flexShare: manualFlex.adjustedShare(at: pt))
+            precondition(stack.game.height >= 160 && stack.chat.height >= 180 && stack.chat.maxY == screen.height)
+        }
+        let limited = LayerLayout(.init(width: 951, height: 274), division: nil, flex: true)
+        precondition(!limited.stacked && !limited.chat.isEmpty)
+        let blockedFold = LayerLayout(.init(width: 626, height: 470), division: CGRect(x: 0, y: 425, width: 626, height: 40), flex: true)
+        precondition(!blockedFold.stacked && blockedFold.game.maxY == 425 && blockedFold.chat.maxY == 425 && !blockedFold.chat.isEmpty)
+        let hinge = LayerLayout(landscape, division: CGRect(x: 420, y: 0, width: 18, height: 635), flex: true, sideShare: 0.75)
+        precondition(hinge.game == splitBook.game && hinge.chat == splitBook.chat)
         let flat = Panels(landscape, division: nil, preference: .auto)
         precondition(flat.mode == .terminal && flat.first.size == landscape && flat.second.isEmpty)
         let status = StatusEdge.edge(in: landscape, regions: [
@@ -534,6 +559,6 @@ private final class Mock: URLProtocol, @unchecked Sendable {
         live.cancel()
         await live.value
         q.check()
-        print("PASS · Layer split, Guide, Seven Draw, rooms, themes, Daily Glow, streaks, Arcade, Glowbug, BeetleGame, layouts, preview, search, unread count, mute, shortcut drafts, sign-in retry, token rotation, 401, gap recovery, history, replies, reactions and logout")
+        print("PASS · Divider, Flex, keyboard, Layer split, Guide, Seven Draw, rooms, themes, Daily Glow, streaks, Arcade, Glowbug, BeetleGame, layouts, preview, search, unread count, mute, shortcut drafts, sign-in retry, token rotation, 401, gap recovery, history, replies, reactions and logout")
     }
 }
