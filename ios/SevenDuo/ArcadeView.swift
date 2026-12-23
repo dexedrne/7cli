@@ -4,6 +4,12 @@ private extension Arcade {
     func tile(_ ink: Ink) -> (icon: String, detail: String, tint: Color) {
         switch self {
         case .games: ("gamecontroller.fill", "", ink.text)
+        case .draw: ("suit.heart.fill", "Call higher or lower · first to 7", ink.alert)
+        case .radops: ("target", "Team deathmatch", ink.link)
+        case .bitcorn: ("sun.max.fill", "Explore Shuck County", ink.palette[2])
+        case .bitcornsurvivors: ("leaf.fill", "Survive the farm", ink.accent)
+        case .retardio: ("bolt.shield.fill", "Survive the swarm", ink.alert)
+        case .solscape: ("shield.fill", "Survive the waves", ink.palette[3])
         case .glow: ("ladybug.fill", "Collect the lights in 24 puzzles", ink.accent)
         case .daily: ("sun.max.fill", "One puzzle a day · resets at 00:00 UTC", ink.palette[2])
         case .saloon: ("suit.spade.fill", "Play-money poker · 1–6", ink.palette[2])
@@ -22,10 +28,13 @@ struct ArcadeView: View {
     let offline: Bool
     @Environment(\.dismiss) private var dismiss
     @State private var selected: Arcade?
+    @AppStorage("arcade.pin") private var pinned = ""
 
     var body: some View {
         Group {
-            if game == .glow || game == .daily {
+            if game == .draw {
+                DrawView()
+            } else if game == .glow || game == .daily {
                 GlowView(daily: game == .daily)
             } else if let url = game.url, !offline {
                 Browser(url: url).ignoresSafeArea()
@@ -39,12 +48,15 @@ struct ArcadeView: View {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 10) {
                             Text("ON DEVICE").tracking(2)
+                            row(.draw)
                             row(.glow)
                             row(.daily)
                             Text(offline ? "WEB GAMES · OFFLINE" : "WEB GAMES").tracking(2).padding(.top, 12)
-                            ForEach(Arcade.allCases.filter { $0.url != nil }) { item in
-                                row(item).disabled(offline)
+                            if !offline {
+                                Text("To join a room, try /play saloon 4NHVM with your own code.")
                             }
+                            if let pin = Arcade(rawValue: pinned), pin.url != nil { row(pin) }
+                            ForEach(Arcade.allCases.filter { $0.url != nil && $0.rawValue != pinned }) { row($0) }
                             Text(offline ? "Web games are off in the offline preview." : "Opens in Safari inside 7CLI. Your chat draft stays here.")
                                 .padding(.top, 6)
                         }.foregroundStyle(ink.dim).font(.caption.monospaced())
@@ -60,20 +72,30 @@ struct ArcadeView: View {
 
     private func row(_ item: Arcade) -> some View {
         let tile = item.tile(ink)
-        return Button {
-            selected = item
-        } label: {
-            HStack(spacing: 12) {
-                Image(systemName: tile.icon).font(.title2).frame(width: 30)
-                VStack(alignment: .leading, spacing: 5) {
-                    Text(item.title).font(.headline.monospaced()).foregroundStyle(ink.text)
-                    Text(tile.detail).foregroundStyle(ink.dim)
+        return HStack(spacing: 4) {
+            Button {
+                selected = item
+            } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: tile.icon).font(.title2).frame(width: 30)
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(item.title).font(.headline.monospaced()).foregroundStyle(ink.text)
+                        Text(tile.detail).foregroundStyle(ink.dim)
+                    }
+                    Spacer(minLength: 0)
+                    if item.url == nil { Image(systemName: "play.fill").padding(.trailing, 14) }
                 }
-                Spacer(minLength: 0)
-                Image(systemName: "play.fill")
+                .padding(.leading, 14).padding(.vertical, 10).contentShape(Rectangle())
+            }.disabled(offline && item.url != nil)
+            if item.url != nil {
+                let active = pinned == item.rawValue
+                Button { pinned = active ? "" : item.rawValue } label: {
+                    Image(systemName: active ? "star.fill" : "star").font(.body)
+                        .foregroundStyle(active ? ink.palette[2] : ink.dim)
+                        .frame(width: 48, height: 48).contentShape(Rectangle())
+                }.accessibilityLabel((active ? "Unpin " : "Pin ") + item.title)
             }
-            .foregroundStyle(tile.tint).padding(.horizontal, 14).padding(.vertical, 10).background(ink.bar, in: RoundedRectangle(cornerRadius: 9))
-        }.buttonStyle(.plain)
+        }.buttonStyle(.plain).foregroundStyle(tile.tint).background(ink.bar, in: RoundedRectangle(cornerRadius: 9))
     }
 }
 
@@ -81,7 +103,6 @@ private struct GlowView: View {
     @Environment(\.ink) private var ink
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @AppStorage("layout") private var preference = Mode.auto
     @State private var run: GlowRun
     @State private var streak = (try? JSONDecoder().decode(GlowStreak.self, from: UserDefaults.standard.data(forKey: "glow.streak") ?? Data())) ?? GlowStreak()
 
@@ -117,24 +138,7 @@ private struct GlowView: View {
                 }
                 Button("Done") { dismiss() }.frame(minHeight: 46).padding(.leading, 12)
             }.padding(.horizontal).background(ink.bar)
-            GeometryReader { proxy in
-                let layout = proxy.panels(preference: preference)
-                if layout.mode != .terminal {
-                    ZStack(alignment: .topLeading) {
-                        board.frame(width: layout.first.width, height: layout.first.height)
-                            .offset(x: layout.first.minX, y: layout.first.minY)
-                        panel.frame(width: layout.second.width, height: layout.second.height)
-                            .offset(x: layout.second.minX, y: layout.second.minY)
-                    }
-                } else if proxy.size.width > proxy.size.height {
-                    HStack(spacing: 0) { board; panel }
-                } else {
-                    VStack(spacing: 0) {
-                        board
-                        panel.frame(height: min(278, proxy.size.height * 0.44))
-                    }
-                }
-            }
+            GamePanels(board: board, panel: panel)
         }
         .onChange(of: run.save) {
             hint = nil
@@ -242,5 +246,130 @@ private struct GlowView: View {
                 }.frame(minHeight: 44)
             }.padding(.horizontal, 16).padding(.vertical, 8).frame(maxWidth: 440)
         }.scrollBounceBehavior(.basedOnSize).defaultScrollAnchor(.center, for: .alignment)
+    }
+}
+
+
+private struct GamePanels<Board: View, Panel: View>: View {
+    @AppStorage("layout") private var preference = Mode.auto
+    let board: Board
+    let panel: Panel
+
+    var body: some View {
+        GeometryReader { proxy in
+            let layout = proxy.panels(preference: preference)
+            if layout.mode != .terminal {
+                ZStack(alignment: .topLeading) {
+                    board.frame(width: layout.first.width, height: layout.first.height)
+                        .offset(x: layout.first.minX, y: layout.first.minY)
+                    panel.frame(width: layout.second.width, height: layout.second.height)
+                        .offset(x: layout.second.minX, y: layout.second.minY)
+                }
+            } else if proxy.size.width > proxy.size.height {
+                HStack(spacing: 0) { board; panel }
+            } else {
+                VStack(spacing: 0) {
+                    board
+                    panel.frame(height: min(278, proxy.size.height * 0.44))
+                }
+            }
+        }
+    }
+}
+
+private struct DrawView: View {
+    @Environment(\.ink) private var ink
+    @Environment(\.dismiss) private var dismiss
+    @AppStorage("draw.wins") private var wins = 0
+    @State private var hand = SevenDraw()
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Label("Seven Draw", systemImage: "suit.heart.fill").bold().foregroundStyle(ink.alert)
+                Spacer()
+                Label("\(wins)", systemImage: "trophy.fill").foregroundStyle(ink.palette[2])
+                    .accessibilityLabel("\(wins) wins")
+                Button("Done") { dismiss() }.frame(minHeight: 46).padding(.leading, 12)
+            }.padding(.horizontal).background(ink.bar)
+            GamePanels(board: cards, panel: controls)
+        }
+        .sensoryFeedback(.selection, trigger: hand.index)
+    }
+
+    private var cards: some View {
+        GeometryReader { proxy in
+            let width = min(proxy.size.width / 1.9, proxy.size.height * 0.68, 190)
+            HStack(spacing: width * 0.08) {
+                if let last = hand.previous {
+                    card(last, width: width * 0.65).opacity(0.7)
+                }
+                card(hand.card, width: width)
+            }.frame(maxWidth: .infinity, maxHeight: .infinity)
+        }.padding(12)
+    }
+
+    private func card(_ value: Int, width: CGFloat) -> some View {
+        let suit = ["spade", "heart", "club", "diamond"][value / 13]
+        let rank = ["2","3","4","5","6","7","8","9","10","J","Q","K","A"][value % 13]
+        let color = value / 13 % 2 == 0 ? ink.link : ink.alert
+        let corner = Text(rank).font(.system(size: width * 0.22, weight: .bold, design: .monospaced))
+        return VStack(spacing: 0) {
+            corner.frame(maxWidth: .infinity, alignment: .leading)
+            Spacer(minLength: 0)
+            Image(systemName: "suit." + suit + ".fill").font(.system(size: width * 0.52))
+            Spacer(minLength: 0)
+            corner.rotationEffect(.degrees(180)).frame(maxWidth: .infinity, alignment: .trailing)
+        }
+        .foregroundStyle(color).padding(width * 0.08).frame(width: width, height: width * 1.4)
+        .background(ink.bar, in: RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(color, lineWidth: 2))
+        .accessibilityElement(children: .ignore).accessibilityLabel("\(rank) of \(suit)s")
+    }
+
+    private var controls: some View {
+        ScrollView {
+            VStack(spacing: 14) {
+                HStack {
+                    Text("\(hand.hits)/7 hits").foregroundStyle(ink.accent)
+                    Spacer()
+                    Text("\(hand.misses)/2 misses").foregroundStyle(ink.alert)
+                }.bold()
+                HStack(spacing: 6) {
+                    ForEach(0..<7) { i in
+                        Capsule().fill(i < hand.hits ? ink.accent : ink.rule).frame(height: 6)
+                    }
+                }.accessibilityHidden(true)
+                if hand.finished {
+                    Text(hand.won ? "Seven hits! You win." : "Two misses. Out!").font(.headline.monospaced())
+                    Button("Deal again") { hand = SevenDraw() }
+                        .frame(maxWidth: .infinity, minHeight: 54).background(ink.bar, in: RoundedRectangle(cornerRadius: 9))
+                } else {
+                    switch hand.result {
+                    case .hit: Text("Hit! Keep going.").foregroundStyle(ink.accent)
+                    case .miss: Text("Miss. One chance left.").foregroundStyle(ink.alert)
+                    case .tie: Text("Tie. Free draw.").foregroundStyle(ink.palette[2])
+                    case nil: Text("Call the next card.").bold()
+                    }
+                    HStack {
+                        call(false)
+                        call(true)
+                    }
+                    Text("Ace high · ties are free").foregroundStyle(ink.dim)
+                }
+            }.frame(maxWidth: 420).padding()
+        }.scrollBounceBehavior(.basedOnSize).defaultScrollAnchor(.center, for: .alignment)
+    }
+
+    private func call(_ higher: Bool) -> some View {
+        Button {
+            guard !hand.finished else { return }
+            hand.call(higher: higher)
+            if hand.won { wins += 1 }
+        } label: {
+            Label(higher ? "Higher" : "Lower", systemImage: higher ? "arrow.up" : "arrow.down")
+                .bold().frame(maxWidth: .infinity, minHeight: 58)
+                .foregroundStyle(ink.bg).background(higher ? ink.accent : ink.link, in: RoundedRectangle(cornerRadius: 9))
+        }.buttonStyle(.plain)
     }
 }

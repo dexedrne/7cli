@@ -57,6 +57,7 @@ final class Session {
     var showHelp = false
     var showWho = false
     var arcade: Arcade?
+    var room: GameRoom?
     var showBeetle = false
     private(set) var game = BeetlePanel()
     var confirmLogout = false
@@ -176,6 +177,7 @@ final class Session {
         showHelp = false
         showWho = false
         arcade = nil
+        room = nil
         showBeetle = false
         game = BeetlePanel()
         cursor = nil
@@ -401,19 +403,27 @@ final class Session {
         var target = standalone ? nil : selected
         var body = line
         switch command {
-        case "/games", "/play", "/glow", "/daily":
-            let name = rest.trimmingCharacters(in: .whitespaces).lowercased()
-            let direct = command == "/glow" || command == "/daily"
-            let destination = direct ? String(command.dropFirst()) : (name.isEmpty ? "games" : name)
-            guard let choice = Arcade(rawValue: destination), !direct || name.isEmpty else {
+        case "/games", "/play", "/glow", "/daily", "/draw":
+            let args = rest.split(whereSeparator: \.isWhitespace)
+            let direct = command != "/play" && command != "/games"
+            let name = direct ? String(command.dropFirst()) : (args.first?.lowercased() ?? "games")
+            guard let choice = Arcade(rawValue: name), direct ? args.isEmpty : args.count <= 2 else {
                 error = "Use /play to see the game list."
                 return
             }
             guard !demo || choice.url == nil else {
-                error = "Use /glow offline. Web games need a live session."
+                error = "Try /draw, /glow or /daily offline. Web games need a live session."
                 return
             }
-            arcade = choice
+            if args.count == 2 {
+                guard let invite = GameRoom(choice, code: String(args[1])) else {
+                    error = "Use a five-character room code for saloon, spidertag, radops or radzombies."
+                    return
+                }
+                room = invite
+            } else {
+                arcade = choice
+            }
         case "/trophy", "/beetle":
             guard !game.busy else { return }
             showShelf(rest.isEmpty ? handle ?? "" : rest)

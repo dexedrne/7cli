@@ -1,12 +1,19 @@
 import Foundation
 
 enum Arcade: String, Identifiable, CaseIterable {
-    case games, glow, daily, saloon, radtap, radzombies, radpayne, shitbox, spidertag
+    case games, draw, glow, daily, saloon, radtap, radzombies, radops, radpayne, shitbox, spidertag
+    case bitcorn, bitcornsurvivors, retardio, solscape
 
     var id: Self { self }
     var title: String {
         switch self {
         case .games: "Arcade"
+        case .draw: "Seven Draw"
+        case .radops: "RadOps"
+        case .bitcorn: "Bitcorn"
+        case .bitcornsurvivors: "Bitcorn Survivors"
+        case .retardio: "Retardio Survivors"
+        case .solscape: "Solscape Survivors"
         case .glow: "Glowbug"
         case .daily: "Daily Glow"
         case .saloon: "SALOON"
@@ -20,9 +27,58 @@ enum Arcade: String, Identifiable, CaseIterable {
 
     var url: URL? {
         switch self {
-        case .games, .glow, .daily: nil
+        case .games, .draw, .glow, .daily: nil
+        case .bitcorn: URL(string: "https://bitcorn.lol/")
+        case .bitcornsurvivors: URL(string: "https://bitcorn.survivors.lol/")
+        case .retardio, .solscape: URL(string: "https://\(rawValue).survivors.lol/")
         case .saloon: URL(string: "https://saloon.cards/")
         default: URL(string: "https://\(rawValue).vyvanse.beer/")
+        }
+    }
+}
+
+struct GameRoom: Identifiable {
+    let id: URL
+
+    init?(_ game: Arcade, code: String) {
+        guard [.saloon, .spidertag, .radops, .radzombies].contains(game),
+              code.wholeMatch(of: /[A-HJKMNP-Za-hjkmnp-z2-9]{5}/) != nil,
+              let base = game.url else { return nil }
+        var query = [URLQueryItem(name: "room", value: code.uppercased())]
+        if game == .spidertag { query.insert(URLQueryItem(name: "tag", value: nil), at: 0) }
+        id = base.appending(queryItems: query)
+    }
+}
+
+struct SevenDraw {
+    enum Result { case hit, miss, tie }
+    private let deck: [Int]
+    private(set) var index = 0
+    private(set) var hits = 0
+    private(set) var misses = 0
+    private(set) var result: Result?
+
+    init(deck: [Int] = Array(0..<52).shuffled()) {
+        self.deck = deck
+    }
+
+    var card: Int { deck[index] }
+    var previous: Int? { index > 0 ? deck[index - 1] : nil }
+    var won: Bool { hits == 7 }
+    var finished: Bool { won || misses == 2 }
+
+    mutating func call(higher: Bool) {
+        guard !finished, index + 1 < deck.count else { return }
+        let rank = card % 13
+        index += 1
+        if rank == card % 13 {
+            result = .tie
+        } else if (card % 13 > rank) == higher {
+            result = .hit
+            hits += 1
+        } else {
+            result = .miss
+            misses += 1
         }
     }
 }

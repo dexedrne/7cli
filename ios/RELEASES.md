@@ -1,0 +1,29 @@
+# 7CLI for iPhone · 0.1.6 · After Hours
+
+```text
+~you> /draw
+       4♣   [ ↓ lower ]  [ ↑ higher ]
+```
+
+Chat’s quiet. You’ve got a four of clubs. What’s your call?
+
+**Seven Draw** deals from a shuffled deck right in 7CLI. Make seven correct calls before your second miss. Aces are high, ties cost nothing, and the trophy counts wins on this phone. Play offline with `/draw`. In Flex, your cards sit above the fold and the buttons below it.
+
+## Pick your next game
+
+- **One puzzle before bed** — `/daily` gives everyone the same Glowbug puzzle for the UTC day. Slide, collect every light and try to match par. `/glow` keeps 24 boards, hints and personal bests separate from your daily streak.
+- **Your regular spot** — open `/play` and tap the star beside a game. It moves to the top of the web list. Tap the star again to clear it.
+- **A friend has a code** — type `/play spidertag 4NHVM` with their code. SALOON, RadOps and RadZombies take codes too. Use `/who` to find Join links when a game shares them.
+- **Still deciding** — launch Bitcorn, Bitcorn Survivors, Retardio Survivors, Solscape Survivors, RadOps, SALOON, SPIDERTAG, RadZombies, RadPayne, RADTAP or SHITBOX in the in-app browser. Tap Done to come back to your draft.
+
+## Make the terminal yours
+
+Try `/theme amber` for an old monitor glow or `/theme oled` for black and electric green. Open `/theme` to preview all five palettes, pick a chat size and hide the clock beside each line.
+
+The desktop fork also shows available Join links in `/who` and `/u`. Games and themes in this update are for iPhone. Android is unchanged.
+
+## Before you play
+
+The iPhone build requires your own signing. Choose **Try offline preview** for the card game and puzzles without a 777 login. Web games require a live session and internet. They keep their own logins and saves. Opening a game does not send your chat token.
+
+Thanks to [Sneed (~777)](https://github.com/sneedragon/7cli) for the original terminal client. This is an independent mobile fork.

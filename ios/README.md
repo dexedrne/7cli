@@ -14,7 +14,7 @@ These simulator previews use fictional chat and fixed viewport sizes. Tap **Try 
 
 Open [SevenDuo.xcodeproj](SevenDuo.xcodeproj) in Xcode 27.2 or later. Choose the SevenDuo scheme and an iPhone simulator, then run. For your own phone, select your development team under Signing & Capabilities and choose the device. Use a unique bundle identifier if Xcode asks for one. The deployment target is iOS 18. Native fold detection needs iOS 27.1 or newer.
 
-The [public IPA](https://github.com/dexedrne/7cli/releases/tag/mobile-v0.1.1) is unsigned and requires your own signing. The app uses the 777 browser approval flow. Check the displayed code before approving. Sign-in is stored in the phone’s Keychain, independent of the desktop client.
+The [mobile downloads](https://github.com/dexedrne/7cli/releases) list each preview by version. iPhone IPAs are unsigned and require your own signing. The app uses the 777 browser approval flow. Check the displayed code before approving. Sign-in is stored in the phone’s Keychain, independent of the desktop client.
 
 ## Fold the phone
 
@@ -39,11 +39,37 @@ Enter `/theme` for a live preview of Classic, Sakura, Amber, Ice and OLED. Switc
 
 ## Arcade
 
+[After Hours · 0.1.6 release notes](RELEASES.md)
+
+<p>
+  <img src="screens/arcade.png" width="32%" alt="OLED arcade with three offline games and web game stars">
+  <img src="screens/draw.png" width="32%" alt="A four of clubs in Seven Draw">
+  <img src="screens/daily.png" width="32%" alt="A Daily Glow puzzle with five lights to collect">
+</p>
+
 Tap the controller or enter `/play` to open the arcade. You can also use `/games`. Choosing a game from the toolbar keeps your unfinished reply in chat.
 
+- `/draw` opens Seven Draw. Guess whether the next card will be higher or lower. Aces are high. Ties cost nothing. Get seven hits before your second miss. Leaving ends the hand. Wins stay on the device.
 - `/glow` opens Glowbug, a solo puzzle you can also play from the BeetleGame cooldown panel or offline preview. Swipe or tap an arrow to slide until you hit a wall. Pick up every light. Par is the fewest moves possible. Hint highlights the first move of a shortest route from your current position. Tap the board number to switch puzzles or see your best scores.
 - `/daily` or `/play daily` opens Daily Glow. A new rotation or reflection of a Glowbug puzzle is available each day at 00:00 UTC. Finish on consecutive days to build your streak. Replaying improves your best without adding an extra day. Daily progress is saved separately from the regular boards.
-- `/play saloon`, `/play radtap`, `/play radzombies`, `/play radpayne`, `/play shitbox` and `/play spidertag` open the live game sites in an in-app Safari window. Tap Done to return. Web games need internet and are disabled in the offline preview.
+
+Star one web game to pin it at the top of the list. Tap it to open in Safari inside 7CLI. Web games need a live session and internet.
+
+| Game | Command | Room code |
+| --- | --- | --- |
+| SALOON | `/play saloon` | Yes |
+| SPIDERTAG | `/play spidertag` | Yes |
+| RadZombies | `/play radzombies` | Yes |
+| RadOps | `/play radops` | Yes |
+| RadPayne | `/play radpayne` | |
+| RADTAP | `/play radtap` | |
+| SHITBOX | `/play shitbox` | |
+| Bitcorn | `/play bitcorn` | |
+| Bitcorn Survivors | `/play bitcornsurvivors` | |
+| Retardio Survivors | `/play retardio` | |
+| Solscape Survivors | `/play solscape` | |
+
+For a room, add the five-character code after the game name, as in `/play saloon 4NHVM`. Use your friend's actual code. The command opens the game's invite URL without posting to chat. Availability depends on the host.
 
 Glowbug saves your current board and personal bests on this device across accounts. Switching boards starts the selected board over. No moves or scores go to chat, 777 or BeetleGame. Web games handle their own sign-in and saves. 7CLI never appends a chat token or handle to a game link.
 
@@ -67,11 +93,12 @@ Hold a chat line and choose **Trophy shelf** to see that speaker’s shelf. If t
 
 Tap the magnifying glass or the `/find` shortcut to search by text or handle without changing your draft. Hold a match and choose **Show in chat** to read it in context. Use **Search older** to include an earlier page. While you read older messages, the down arrow counts new lines that match your search and mutes.
 
-Tap a message to reply. Hold to copy, react or mute the sender. The green handle opens the command list. The ellipsis menu also controls layout, public presence and sign-out.
+Tap a message to reply. Hold to copy, react or mute the sender. Your handle opens the command list. The ellipsis menu also controls layout, public presence and sign-out.
 
 | Input | Result |
 | --- | --- |
-| `/play [game]` or `/games` | Open the arcade or launch a game by name |
+| `/play [game] [code]` or `/games` | Open the arcade, a game or a room |
+| `/draw` | Start Seven Draw |
 | `/glow` | Resume Glowbug |
 | `/daily` | Play today’s puzzle |
 | `/theme [name]` | Preview styles or set a theme |
@@ -103,4 +130,4 @@ swiftc -swift-version 6 -parse-as-library SevenDuo/Models.swift SevenDuo/Arcade.
 xcodebuild -project SevenDuo.xcodeproj -scheme SevenDuo -configuration Debug -destination 'generic/platform=iOS Simulator' build
 ```
 
-The checks use an in-memory account and a mock network transport. Simulator Debug launch arguments include `-demo` with optional `-glow`, `-daily`, `-styles` or `-arcade` and one optional layout override from `-terminal`, `-flex` or `-book`.
+The checks use an in-memory account and a mock network transport. Simulator Debug launch arguments include `-demo` with optional `-draw`, `-glow`, `-daily`, `-styles` or `-arcade` and one optional layout override from `-terminal`, `-flex` or `-book`.

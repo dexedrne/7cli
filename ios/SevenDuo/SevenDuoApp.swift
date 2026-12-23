@@ -10,6 +10,7 @@ import SafariServices
         if CommandLine.arguments.contains("-demo") {
             let preview = Session(restore: false)
             preview.preview()
+            if CommandLine.arguments.contains("-draw") { preview.arcade = .draw }
             if CommandLine.arguments.contains("-daily") { preview.arcade = .daily }
             if CommandLine.arguments.contains("-styles") { preview.showTheme = true }
             if CommandLine.arguments.contains("-glow") { preview.arcade = .glow }

@@ -81,6 +81,7 @@ struct ChatView: View {
                 }
             }
         }
+        .fullScreenCover(item: $session.room) { room in Browser(url: room.id).ignoresSafeArea() }
         .fullScreenCover(item: $session.arcade) { game in
             ArcadeView(game: game, offline: session.demo)
         }
@@ -335,7 +336,7 @@ struct ChatView: View {
     }
 
     private var shortcuts: some View {
-        let keys = ["/play", "/r", "/help", "/react", "/cd", "/daily", "/who", "/find", "/roll", "/flip", "/older", "/claim", "/hunt", "/ubc", "/junk", "/trophy", "/theme"]
+        let keys = ["/play", "/r", "/help", "/react", "/cd", "/daily", "/draw", "/who", "/find", "/roll", "/flip", "/older", "/claim", "/hunt", "/ubc", "/junk", "/trophy", "/theme"]
         return ViewThatFits(in: .horizontal) {
             shortcutRow(keys, count: 8)
             shortcutRow(keys, count: 4)
@@ -368,7 +369,7 @@ struct ChatView: View {
     private func choose(_ command: String) {
         session.showHelp = false
         switch command {
-        case "/play", "/glow", "/daily":
+        case "/play", "/glow", "/daily", "/draw":
             typing = false
             session.arcade = Arcade(rawValue: String(command.dropFirst())) ?? .games
         case "/find":
@@ -422,7 +423,7 @@ struct ChatView: View {
     private var commands: some View {
         let rows = [
             ("/theme", "colors & chat style"),
-            ("/play", "arcade · /games"), ("/glow", "Glowbug · offline"), ("/daily", "Daily Glow · streak"),
+            ("/play", "arcade · /play game [code]"), ("/draw", "Seven Draw · offline"), ("/glow", "Glowbug · offline"), ("/daily", "Daily Glow · streak"),
             ("/r", "[~user] message"), ("/react", "[~user] 1–5   😹 🤍 👍 😮 🔥"),
             ("/who", "recent speakers"), ("/find", "search loaded chat"), ("/older", "earlier messages"),
             ("/cd", "BeetleGame · /cooldowns"), ("/inventory", "items · /inv"),

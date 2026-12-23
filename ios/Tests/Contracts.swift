@@ -149,7 +149,22 @@ private final class Mock: URLProtocol, @unchecked Sendable {
         var blocked = GlowRun()
         blocked.slide(.left)
         precondition(blocked.moves == 0 && GlowRun(saved: "-3/bad").level == 0)
-        precondition(Arcade.allCases.compactMap(\.url).count == 6)
+        var draw = SevenDraw(deck: [0, 13, 12, 1, 2, 3, 4, 5, 6, 7])
+        draw.call(higher: false)
+        precondition(draw.result == .tie && draw.hits == 0 && draw.misses == 0 && draw.previous == 0)
+        draw.call(higher: true)
+        draw.call(higher: false)
+        for _ in 0..<5 { draw.call(higher: true) }
+        precondition(draw.won && draw.finished && draw.card == 6)
+        draw.call(higher: true)
+        precondition(draw.card == 6 && draw.hits == 7)
+        var loss = SevenDraw(deck: [12, 0, 1, 2])
+        loss.call(higher: true)
+        loss.call(higher: false)
+        loss.call(higher: true)
+        precondition(loss.finished && !loss.won && loss.index == 2 && loss.misses == 2)
+        precondition(Set(Arcade.allCases.compactMap(\.url)).count == 11)
+        precondition(Arcade.bitcornsurvivors.url?.host == "bitcorn.survivors.lol")
         precondition(Arcade.saloon.url?.host == "saloon.cards")
         let q = Mock.responses
         let config = URLSessionConfiguration.ephemeral
@@ -168,10 +183,10 @@ private final class Mock: URLProtocol, @unchecked Sendable {
             await s.submit()
             precondition(s.theme == theme && s.draft.isEmpty && s.error == nil)
         }
-        for command in ["/daily", "/play daily"] {
+        for command in ["/daily", "/play daily", "/draw", "/play draw"] {
             s.draft = command
             await s.submit()
-            precondition(s.arcade == .daily && s.draft.isEmpty)
+            precondition(s.arcade == (command.hasSuffix("draw") ? .draw : .daily) && s.draft.isEmpty)
             s.arcade = nil
         }
         s.draft = "half written"
@@ -183,10 +198,10 @@ private final class Mock: URLProtocol, @unchecked Sendable {
             precondition(s.reply?.id == "15" && s.draft == "half written")
             s.arcade = nil
         }
-        for invalid in ["/play https://example.org", "/play saloon", "/glow now", "/daily now", "/theme invalid"] {
+        for invalid in ["/play https://example.org", "/play saloon", "/glow now", "/daily now", "/draw now", "/theme invalid", "/play saloon 4NHVM"] {
             s.draft = invalid
             await s.submit()
-            precondition(s.arcade == nil && s.error != nil && s.draft == invalid)
+            precondition(s.arcade == nil && s.room == nil && s.error != nil && s.draft == invalid)
         }
         s.draft = "/claim"
         await s.submit()
@@ -302,6 +317,18 @@ private final class Mock: URLProtocol, @unchecked Sendable {
             await s.submit()
             precondition(s.arcade == game && s.draft.isEmpty && game.url?.scheme == "https")
             s.arcade = nil
+        }
+        for (name, address) in [("saloon", "saloon.cards/?"), ("spidertag", "spidertag.vyvanse.beer/?tag&"),
+                                ("radops", "radops.vyvanse.beer/?"), ("radzombies", "radzombies.vyvanse.beer/?")] {
+            s.draft = "/play " + name + " 4nhvm"
+            await s.submit()
+            precondition(s.room?.id.absoluteString == "https://" + address + "room=4NHVM" && s.draft.isEmpty)
+            s.room = nil
+        }
+        for invalid in ["saloon ABCDE extra", "saloon 4NHVM&x", "saloon AB0IL", "spidertag ab", "radtap ABCDE", "draw ABCDE"] {
+            s.draft = "/play " + invalid
+            await s.submit()
+            precondition(s.arcade == nil && s.room == nil && s.error != nil && s.draft == "/play " + invalid)
         }
         let now = Date.now
         precondition(BeetleStatus.remaining(until: now.addingTimeInterval(3601.1), now: now) == "1:00:02")
@@ -431,6 +458,6 @@ private final class Mock: URLProtocol, @unchecked Sendable {
         live.cancel()
         await live.value
         q.check()
-        print("PASS · Themes, Daily Glow, streaks, Arcade, Glowbug, BeetleGame, layouts, preview, search, unread count, mute, shortcut drafts, sign-in retry, token rotation, 401, gap recovery, history, replies, reactions and logout")
+        print("PASS · Seven Draw, rooms, themes, Daily Glow, streaks, Arcade, Glowbug, BeetleGame, layouts, preview, search, unread count, mute, shortcut drafts, sign-in retry, token rotation, 401, gap recovery, history, replies, reactions and logout")
     }
 }

@@ -1,13 +1,28 @@
 # 7cli
 
-**[iPhone Duo](ios/README.md) · [Android](android/README.md) · [Mobile downloads](https://github.com/dexedrne/7cli/releases)**
+**[iPhone Duo](ios/README.md) · [Android](android/README.md) · [Release notes](ios/RELEASES.md) · [Downloads](https://github.com/dexedrne/7cli/releases)**
 
-This fork adds an unofficial mobile port of [Sneed’s original 7CLI](https://github.com/sneedragon/7cli) (~777). Try the offline preview or sign in with a separate phone session. The iPhone download needs signing. The original terminal client and its installation instructions are below.
+An independent mobile fork of [Sneed’s original 7CLI](https://github.com/sneedragon/7cli) (~777), the terminal for RemiliaNET global chat.
+
+## After Hours · iPhone 0.1.6
+
+Open **Try offline preview**, type `/draw` and call the next card. Seven hits before two misses wins the hand.
 
 <p>
-  <img src="ios/screens/flex.png" width="32%" alt="7CLI Flex with a keyboard below the fold">
-  <img src="ios/screens/landscape.png" width="65%" alt="Full-width terminal on an unfolded Duo">
+  <img src="ios/screens/draw.png" width="32%" alt="Seven Draw with higher and lower controls">
+  <img src="ios/screens/daily.png" width="32%" alt="Daily Glow in the Amber theme">
+  <img src="ios/screens/themes.png" width="32%" alt="Sakura terminal theme and chat size picker">
 </p>
+
+| At the prompt | What opens |
+| --- | --- |
+| `/play` | An arcade with 11 web games. Star a favorite to keep it first. |
+| `/play saloon 4NHVM` | A table invite. Replace the example code with your own. |
+| `/who` | Recent speakers and available 777 Join links |
+| `/daily` or `/glow` | Today’s puzzle or your saved Glowbug board |
+| `/theme` | Five palettes, three chat sizes and a timestamp switch |
+
+[Build on iPhone](ios/README.md#install) with your own signing team. The games above live in the iPhone app. For the desktop fork with Join links, run `node bin/7cli.mjs` from a clone of this repository.
 
 ## Original desktop client
 
