@@ -1,28 +1,43 @@
-# 7cli
+# 7CLI
 
-**[iPhone Duo](ios/README.md) · [Android](android/README.md) · [Release notes](ios/RELEASES.md) · [Downloads](https://github.com/dexedrne/7cli/releases)**
+[**iPhone Duo**](ios/README.md) · [Command guide](ios/README.md#command-guide) · [Android](android/README.md) · [Release notes](ios/RELEASES.md) · [Downloads](https://github.com/dexedrne/7cli/releases)
 
-An independent mobile fork of [Sneed’s original 7CLI](https://github.com/sneedragon/7cli) (~777), the terminal for RemiliaNET global chat.
+[Sneed (~777)](https://github.com/sneedragon/7cli) wrote the original 7CLI terminal for RemiliaNET global chat. This independent fork brings the prompt to iPhone and Android.
 
-## After Hours · iPhone 0.1.6
+## 7CLI on iPhone
 
-Open **Try offline preview**, type `/draw` and call the next card. Seven hits before two misses wins the hand.
+```text
+~you> /help dice
+       /roll 6    →    rolls 4 (1-6)
+```
 
-<p>
-  <img src="ios/screens/draw.png" width="32%" alt="Seven Draw with higher and lower controls">
-  <img src="ios/screens/daily.png" width="32%" alt="Daily Glow in the Amber theme">
-  <img src="ios/screens/themes.png" width="32%" alt="Sakura terminal theme and chat size picker">
-</p>
+Open **Try offline preview** and type `/help`. On an unfolded Duo, choose a command on the left to see its syntax on the right. Try a coin toss or a die roll locally. **Insert** puts the command in the prompt. **Send** generates a fresh result and posts it in global chat when signed in.
 
-| At the prompt | What opens |
+<img src="ios/screens/terminal-guide.png" width="100%" alt="7CLI on the unfolded Duo with the command index and a private terminal preview">
+
+| At the prompt | What happens |
 | --- | --- |
-| `/play` | An arcade with 11 web games. Star a favorite to keep it first. |
-| `/play saloon 4NHVM` | A table invite. Replace the example code with your own. |
-| `/who` | Recent speakers and available 777 Join links |
-| `/daily` or `/glow` | Today’s puzzle or your saved Glowbug board |
-| `/theme` | Five palettes, three chat sizes and a timestamp switch |
+| `/help saloon` | Find the game and see how to join a table |
+| `/who` | See recent speakers and available 777 Join links |
+| `/cd` | Check BeetleGame timers and inventory |
+| `/play` | Pick from 11 web games or star a favorite |
+| `/draw`, `/daily`, `/glow` | Play Seven Draw or a Glowbug puzzle offline |
+| `/theme remilia` | Switch to the silver and blue theme. Use `/theme classic` for the dark terminal. |
 
-[Build on iPhone](ios/README.md#install) with your own signing team. The games above live in the iPhone app. For the desktop fork with Join links, run `node bin/7cli.mjs` from a clone of this repository.
+[Build the 0.1.7 source in Xcode](ios/README.md#install) for the searchable guide, new icon and Remilia theme. The [0.1.6 iPhone download](https://github.com/dexedrne/7cli/releases/tag/mobile-v0.1.6) is unsigned and has the earlier command list.
+
+## Contribute from a terminal
+
+No iPhone or Mac needed to work on the desktop client, review command behavior or write tests. With Node 20 or newer, run these commands from a clone of this fork.
+
+```sh
+npm test
+node bin/7cli.mjs --no-presence
+```
+
+The tests use local fixtures. Running the client connects to live chat and prompts for sign-in. Public presence is off for the command above.
+
+For iPhone work, compare [the terminal commands](bin/7cli.mjs) with [the Swift command handler](ios/SevenDuo/Session.swift) and [its tests](ios/Tests/Contracts.swift). A short example with the command, expected output and whether it should post is useful even without Xcode. Send mobile changes to [this fork](https://github.com/dexedrne/7cli).
 
 ## Original desktop client
 

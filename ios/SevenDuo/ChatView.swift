@@ -10,6 +10,7 @@ struct ChatView: View {
     @State private var bottom = true
     @State private var lastSeenID: String?
     @State private var openingSearch = false
+    @State private var guideChoice: CommandTip?
     @FocusState private var searching: Bool
     @State private var terminalControlsHeight: CGFloat = 57
     @State private var focusedMessage: String?
@@ -89,7 +90,19 @@ struct ChatView: View {
         .sheet(isPresented: $session.showTheme) {
             StylePicker(session: session, style: $style, timestamps: $timestamps)
         }
-        .sheet(isPresented: $session.showHelp) { commands }
+        .fullScreenCover(isPresented: $session.showHelp, onDismiss: {
+            // Present the selected screen only after the guide has closed.
+            session.helpQuery = ""
+            defer { guideChoice = nil }
+            guard let tip = guideChoice, session.handle != nil else { return }
+            if tip.opens { choose(tip.id) }
+            else { session.insertCommand(tip.input); typing = true }
+        }) {
+            CommandGuide(session: session) { tip in
+                guideChoice = tip
+                session.showHelp = false
+            }
+        }
         .sheet(isPresented: $session.showWho) {
             VStack { TitleBar(label: "/who · recent speakers"); roster }
                 .padding(.top).background(ink.bg).presentationDetents([.medium, .large])
@@ -101,20 +114,20 @@ struct ChatView: View {
 
     private func toolbar(_ mode: Mode, width: CGFloat) -> some View {
         HStack(spacing: 8) {
-            Text("7CLI").bold()
-            if width > 370 { Text("/global").foregroundStyle(ink.dim) }
+            WindowName(title: width > 545 ? "7CLI  /  remilia.net" : "7CLI")
+            if width > 385 { Text("/global").foregroundStyle(ink.scheme == .light ? .white : ink.dim) }
             Spacer()
             Text(session.demo ? "[preview]" : (session.status == nil ? "[\(mode.rawValue.lowercased())]" : "[retrying]"))
-                .foregroundStyle(session.demo || session.status != nil ? ink.alert : ink.accent)
+                .foregroundStyle(ink.scheme == .light ? .white : (session.demo || session.status != nil ? ink.alert : ink.accent))
             Button { choose("/play") } label: {
-                Image(systemName: "gamecontroller.fill").foregroundStyle(ink.link).frame(width: 44, height: 44)
+                Image(systemName: "gamecontroller.fill").foregroundStyle(ink.scheme == .light ? .white : ink.link).frame(width: 44, height: 44)
             }.accessibilityLabel("Play games")
             Button { openingSearch = true } label: {
-                Image(systemName: "magnifyingglass").frame(width: 44, height: 44)
+                Image(systemName: "magnifyingglass").foregroundStyle(ink.scheme == .light ? .white : ink.text).frame(width: 44, height: 44)
             }.accessibilityLabel("Search loaded chat")
             Menu {
                 Button("Themes & chat style", systemImage: "paintpalette") { session.showTheme = true }
-                Button("Commands", systemImage: "terminal") { session.showHelp = true }
+                Button("Command guide", systemImage: "terminal") { session.showHelp = true }
                 Button("BeetleGame", systemImage: "ant.fill") { Task { await session.beetle() } }
                 Button("Recent speakers", systemImage: "person.2") { session.showWho = true }
                 Picker("Layout", selection: $preference) {
@@ -127,12 +140,12 @@ struct ChatView: View {
                     Button("Sign out", role: .destructive) { session.confirmLogout = true }
                 }
             } label: {
-                Image(systemName: "ellipsis").frame(width: 44, height: 44).contentShape(Rectangle())
+                Image(systemName: "ellipsis").foregroundStyle(ink.scheme == .light ? .white : ink.text).frame(width: 44, height: 44).contentShape(Rectangle())
             }.accessibilityLabel("Commands and layout")
         }
         .lineLimit(1).minimumScaleFactor(0.75)
         .font(.system(.subheadline, design: .monospaced))
-        .padding(.leading, 14).padding(.trailing, 3).background(ink.bar)
+        .padding(.leading, 14).padding(.trailing, 3).background { WindowBar() }
     }
 
     private func searchBar(count: Int) -> some View {
@@ -170,6 +183,10 @@ struct ChatView: View {
                     }
                     Color.clear.frame(height: 4).id("end")
                 }.padding(.vertical, 8)
+            }
+            .overlay(alignment: .top) {
+                LinearGradient(colors: [ink.bg, ink.bg.opacity(0)], startPoint: .top, endPoint: .bottom)
+                    .frame(height: 9).allowsHitTesting(false)
             }
             .defaultScrollAnchor(.bottom, for: .initialOffset)
             .defaultScrollAnchor(.bottom, for: .alignment)
@@ -213,7 +230,7 @@ struct ChatView: View {
         var prefix = Text("")
         for tag in session.tags[handle, default: []].prefix(2) {
             if let name = tag.tag {
-                prefix = prefix + Text("[\(String(name.prefix(8)))] ").foregroundColor(Color(hex: tag.colour ?? "64df83"))
+                prefix = prefix + Text("[\(String(name.prefix(8)))] ").foregroundColor(ink.scheme == .light ? ink.link : Color(hex: tag.colour ?? "64df83"))
             }
         }
         return prefix + Text("~\(handle)").foregroundColor(own ? ink.accent : ink.name(handle))
@@ -322,7 +339,7 @@ struct ChatView: View {
                     Text("~\(session.handle ?? "")>").bold().foregroundStyle(ink.accent)
                         .lineLimit(1).truncationMode(.middle).frame(minHeight: 44)
                 }.accessibilityLabel("Show slash commands")
-                TextField("message or /help", text: $session.draft)
+                TextField("message or /help", text: $session.draft, prompt: Text("message or /help").foregroundColor(ink.dim))
                     .frame(minWidth: 74, maxWidth: .infinity)
                     .autocorrectionDisabled().textInputAutocapitalization(.never).focused($typing)
                     .submitLabel(.send).onSubmit { typing = true; Task { await session.submit() } }
@@ -351,8 +368,11 @@ struct ChatView: View {
     private func shortcutRow(_ keys: [String], count: Int) -> some View {
         HStack(spacing: 8) {
             ForEach(keys.prefix(count), id: \.self) { cmd in
-                Button(cmd) { choose(cmd) }.foregroundStyle(ink.link)
-                    .padding(.horizontal, 11).frame(minHeight: 40).background(ink.bar)
+                Button { choose(cmd) } label: {
+                    Text(cmd).foregroundStyle(ink.scheme == .light ? ink.accent : ink.link)
+                        .padding(.horizontal, 11).frame(minHeight: 44).background(ink.bar)
+                        .overlay(Rectangle().strokeBorder(ink.scheme == .light ? ink.rule : .clear))
+                }
             }
             if count < keys.count {
                 Menu {
@@ -360,7 +380,8 @@ struct ChatView: View {
                         Button(cmd) { choose(cmd) }
                     }
                 } label: {
-                    Image(systemName: "ellipsis").frame(width: 44, height: 40).background(ink.bar)
+                    Image(systemName: "ellipsis").frame(width: 44, height: 44).background(ink.bar)
+                        .overlay(Rectangle().strokeBorder(ink.scheme == .light ? ink.rule : .clear))
                 }.accessibilityLabel("More shortcuts")
             }
         }.fixedSize(horizontal: true, vertical: false)
@@ -376,7 +397,7 @@ struct ChatView: View {
             if session.query.isEmpty { openingSearch = true } else { searching = true }
         case "/cd", "/inventory": Task { await session.beetle() }
         case "/theme": session.showTheme = true
-        case "/who": session.showWho = true
+        case "/who", "/muted": session.showWho = true
         case "/help": session.showHelp = true
         case "/older": Task { await session.refresh(older: true) }
         case "/logout": session.confirmLogout = true
@@ -419,38 +440,157 @@ struct ChatView: View {
             }.font(.system(.subheadline, design: .monospaced)).padding(.horizontal, 14)
         }
     }
+}
 
-    private var commands: some View {
-        let rows = [
-            ("/theme", "colors & chat style"),
-            ("/play", "arcade · /play game [code]"), ("/draw", "Seven Draw · offline"), ("/glow", "Glowbug · offline"), ("/daily", "Daily Glow · streak"),
-            ("/r", "[~user] message"), ("/react", "[~user] 1–5   😹 🤍 👍 😮 🔥"),
-            ("/who", "recent speakers"), ("/find", "search loaded chat"), ("/older", "earlier messages"),
-            ("/cd", "BeetleGame · /cooldowns"), ("/inventory", "items · /inv"),
-            ("/claim", "catch a beetle"), ("/hunt", "Beetle Hunt"),
-            ("/ubc", "claim cheese · /cheese"), ("/junk", "Junk Faucet · /faucet"),
-            ("/trophy", "[~user] shelf · /beetle"),
-            ("/roll", "[maximum]"), ("/flip", "flip a coin"), ("/shrug", "[message]"),
-            ("/mute", "~user"), ("/unmute", "~user"), ("//", "literal slash"),
-            ("/presence", "on / off · public tag"), ("/logout", "sign out")
-        ]
-        return ScrollView {
-            VStack(spacing: 0) {
-                TitleBar(label: "7cli /help")
-                ForEach(rows, id: \.0) { item in
-                    Button { choose(item.0) } label: {
-                        HStack {
-                            Text(item.0).bold()
-                            Spacer()
-                            Text(item.1).foregroundStyle(ink.text)
-                        }.padding(.horizontal).frame(minHeight: 46).contentShape(Rectangle())
+struct CommandGuide: View {
+    @Environment(\.ink) private var ink
+    @Bindable var session: Session
+    let choose: (CommandTip) -> Void
+    @State private var selection: String?
+    @FocusState private var searching: Bool
+
+    var body: some View {
+        let groups = CommandTip.matching(session.helpQuery)
+        return VStack(spacing: 0) {
+            HStack {
+                WindowName(title: "7CLI  /  Command guide")
+                Spacer()
+                Button { session.showHelp = false } label: {
+                    Text("[close]").frame(minHeight: 46).foregroundStyle(ink.scheme == .light ? .white : ink.link)
+                }.accessibilityLabel("Close guide")
+            }.padding(.horizontal).background { WindowBar() }
+            HStack {
+                Image(systemName: "magnifyingglass").foregroundStyle(ink.dim)
+                TextField("Search commands or games", text: $session.helpQuery, prompt: Text("Search commands or games").foregroundColor(ink.dim))
+                    .autocorrectionDisabled().textInputAutocapitalization(.never).submitLabel(.search).focused($searching)
+                if !session.helpQuery.isEmpty {
+                    Button { session.helpQuery = "" } label: {
+                        Image(systemName: "xmark.circle.fill").frame(width: 44, height: 44)
+                    }.accessibilityLabel("Clear guide search")
+                }
+            }
+            .padding(.leading, 12).frame(minHeight: 44)
+            .background(ink.scheme == .light ? .white : ink.bg)
+            .overlay(Rectangle().strokeBorder(ink.rule).allowsHitTesting(false))
+            .padding(.horizontal, 12).padding(.vertical, 8).background(ink.bar)
+            GeometryReader { proxy in
+                let wide = proxy.size.width >= 540
+                let current = groups.flatMap(\.tips).first { $0.id == selection } ?? groups.first?.tips.first
+                if wide, let current {
+                    HStack(spacing: 0) {
+                        list(groups, selected: current.id)
+                            .frame(width: min(290, proxy.size.width * 0.4)).background(ink.bar)
+                        Rectangle().fill(ink.rule).frame(width: 1)
+                        ScrollView {
+                            VStack(alignment: .leading, spacing: 18) {
+                                Text(current.id).font(.title.monospaced().bold()).foregroundStyle(ink.accent)
+                                Rectangle().fill(ink.rule).frame(height: 1)
+                                Text(current.detail)
+                                if current.id == "/flip" || current.id == "/roll" {
+                                    CommandPreview(input: current.input)
+                                } else if !current.example.isEmpty {
+                                    Text(current.example).foregroundStyle(ink.palette[2])
+                                        .padding(12).frame(maxWidth: .infinity, alignment: .leading)
+                                        .background(ink.bar)
+                                }
+                                Button { choose(current) } label: {
+                                    Text(current.opens ? "Open " + current.id + " ↗" : "Insert " + current.input).bold()
+                                        .frame(maxWidth: .infinity, minHeight: 48)
+                                        .foregroundStyle(ink.bg).background(ink.accent)
+                                }.disabled(session.working)
+                                if !current.opens {
+                                    Text("Edit in the prompt before you press Send.")
+                                        .font(.footnote.monospaced()).foregroundStyle(ink.dim)
+                                }
+                            }.padding(22).frame(maxWidth: 550, alignment: .leading)
+                        }.id(current.id).frame(maxWidth: .infinity)
+                    }
+                } else {
+                    VStack(spacing: 0) {
+                        list(groups, selected: nil)
+                        Text("Insert fills your prompt. Press Send to run it.")
+                            .font(.footnote.monospaced()).foregroundStyle(ink.dim)
+                            .padding(12).frame(maxWidth: .infinity).background(ink.bar)
                     }
                 }
-                Text("Tap a line to reply. Hold to react or copy.")
-                    .foregroundStyle(ink.dim).padding()
-                Credits().padding(.vertical, 20)
             }
-        }.padding(.top).font(.system(.subheadline, design: .monospaced)).background(ink.bg)
+        }
+        .font(.subheadline.monospaced()).foregroundStyle(ink.text)
+        .background(ink.bg.ignoresSafeArea()).tint(ink.accent)
+    }
+
+    private func list(_ groups: [CommandTip.Section], selected: String?) -> some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 0) {
+                if groups.isEmpty {
+                    Text("No matches. Try coin, games or cooldowns.").padding(.vertical)
+                    Button("Show all commands") { session.helpQuery = "" }.frame(minHeight: 44)
+                }
+                ForEach(groups, id: \.title) { group in
+                    Text(group.title)
+                        .font(ink.scheme == .light ? .custom("TimesNewRomanPSMT", size: 19, relativeTo: .headline) : .headline.monospaced())
+                        .tracking(1).foregroundStyle(ink.text).padding(.top, 16).padding(.bottom, 7)
+                    ForEach(group.tips) { tip in
+                        Button {
+                            if selected == nil { choose(tip) }
+                            else { selection = tip.id; searching = false }
+                        } label: {
+                            VStack(alignment: .leading, spacing: 6) {
+                                HStack {
+                                    Text(tip.id).bold().foregroundStyle(selected == tip.id ? ink.bg : ink.accent)
+                                    Spacer()
+                                    if selected == nil {
+                                        Text(tip.opens ? "Open ↗" : "Insert").font(.footnote).foregroundStyle(ink.link)
+                                    } else if selected == tip.id {
+                                        Text("›").foregroundStyle(ink.bg)
+                                    }
+                                }
+                                if selected == nil {
+                                    Text(tip.detail).foregroundStyle(ink.text)
+                                    if !tip.example.isEmpty {
+                                        Text(tip.example).font(.footnote.monospaced()).foregroundStyle(ink.palette[2])
+                                    }
+                                }
+                            }.multilineTextAlignment(.leading).padding(.vertical, 13)
+                                .padding(.horizontal, selected == nil ? 0 : 8)
+                                .background(selected == tip.id ? ink.accent : .clear).contentShape(Rectangle())
+                        }.buttonStyle(.plain).disabled(session.working)
+                            .accessibilityAddTraits(selected == tip.id ? .isSelected : [])
+                        Rectangle().fill(ink.rule).frame(height: 1)
+                    }
+                }
+                Credits().frame(maxWidth: .infinity).padding(.vertical, 24)
+            }.padding(.horizontal)
+        }.scrollDismissesKeyboard(.immediately).id(session.helpQuery)
+    }
+}
+
+private struct CommandPreview: View {
+    @Environment(\.ink) private var ink
+    let input: String
+    @State private var result = ""
+
+    var body: some View {
+        let terminal = ink.scheme == .light ? TerminalTheme.classic.ink : ink
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Text("~you> ").foregroundStyle(terminal.accent).bold() + Text(input).foregroundStyle(terminal.text)
+                Spacer()
+                Text("[local]").foregroundStyle(terminal.dim).font(.caption.monospaced())
+            }
+            .padding([.horizontal, .top], 14)
+            Text(result.isEmpty ? "▉" : result).foregroundStyle(terminal.palette[2])
+                .padding(.horizontal, 14).padding(.vertical, 12)
+                .accessibilityLabel(result.isEmpty ? "Ready to preview" : result)
+            Button {
+                result = (try? outgoingText(input)) ?? ""
+            } label: {
+                Label(input == "/flip" ? "Flip a coin" : "Roll a die", systemImage: "arrow.clockwise")
+                    .frame(maxWidth: .infinity, minHeight: 44).foregroundStyle(terminal.link)
+                    .background(terminal.rule)
+            }
+        }.background(terminal.bar)
+        Text("Private preview. Sending runs it again.").font(.footnote.monospaced()).foregroundStyle(ink.dim)
     }
 }
 
@@ -572,6 +712,6 @@ private struct StylePicker: View {
                 }.frame(maxWidth: 510).padding()
             }
         }.font(.subheadline.monospaced()).foregroundStyle(ink.text).tint(ink.accent)
-            .background(ink.bg.ignoresSafeArea()).preferredColorScheme(.dark)
+            .background(ink.bg.ignoresSafeArea()).preferredColorScheme(ink.scheme)
     }
 }

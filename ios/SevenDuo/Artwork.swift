@@ -3,9 +3,11 @@ import SwiftUI
 struct Ink {
     let bg, bar, rule, text, dim, accent, alert, link: Color
     let palette: [Color]
+    let scheme: ColorScheme
 
     init(_ bg: String, _ bar: String, _ rule: String, _ text: String, _ dim: String,
-         _ accent: String, _ alert: String, _ link: String, _ violet: String) {
+         _ accent: String, _ alert: String, _ link: String, _ violet: String, light: Bool = false) {
+        scheme = light ? .light : .dark
         self.bg = Color(hex: bg)
         self.bar = Color(hex: bar)
         self.rule = Color(hex: rule)
@@ -14,7 +16,7 @@ struct Ink {
         self.accent = Color(hex: accent)
         self.alert = Color(hex: alert)
         self.link = Color(hex: link)
-        palette = [self.link, self.alert, Color(hex: "ffc960"), Color(hex: violet), Color(hex: "d999ff")]
+        palette = [self.link, self.alert, Color(hex: light ? "874300" : "ffc960"), Color(hex: violet), Color(hex: light ? "75249b" : "d999ff")]
     }
 
     func name(_ handle: String) -> Color {
@@ -25,6 +27,7 @@ struct Ink {
 extension TerminalTheme {
     var ink: Ink {
         switch self {
+        case .remilia: Ink("f3f2f0","e3e3e8","a2aac4","141632","4d526a","153995","a02a55","00625f","5446a0", light: true)
         case .classic: Ink("141620","1f2231","363c51","eff1f7","9da6bf","64df83","ffa6b7","65dbd6","a7baff")
         case .sakura: Ink("20131f","331f32","5c3755","fff1f6","d4aec6","ff9fc9","ffb199","94e1da","cbb5ff")
         case .amber: Ink("160f08","2b1e0e","594122","ffe8bd","d3b785","ffbd55","ffa184","c6de92","f9da99")
@@ -67,6 +70,50 @@ struct PixelTitle: View {
         }
         .aspectRatio(26 / 5.0, contentMode: .fit)
         .accessibilityLabel("7CLI")
+    }
+}
+
+// A narrow star field keeps the window controls legible at either edge.
+struct WindowBar: View {
+    @Environment(\.ink) private var ink
+
+    var body: some View {
+        if ink.scheme == .light {
+            LinearGradient(colors: [Color(hex: "122d92"), Color(hex: "3551bb"), Color(hex: "784e9b"), Color(hex: "223d99")],
+                           startPoint: .leading, endPoint: .trailing)
+                .overlay {
+                    Canvas { context, size in
+                        let width = Int(size.width), height = Int(size.height)
+                        guard height > 0 else { return }
+                        for x in stride(from: 0, to: width, by: 5) {
+                            let y = (x * 133 + x * x * 7) % height
+                            let dot = CGRect(x: x, y: y, width: 1, height: 1)
+                            context.fill(Path(dot), with: .color(.white.opacity(0.44)))
+                        }
+                        for (x, y) in [(0.38, 0.24), (0.49, 0.74), (0.61, 0.34), (0.67, 0.66)] {
+                            let dot = CGRect(x: round(size.width * x), y: round(size.height * y), width: 1, height: 1)
+                            for d in [dot.insetBy(dx: -3, dy: 0), dot.insetBy(dx: 0, dy: -3)] {
+                                context.fill(Path(d), with: .color(.white.opacity(0.86)))
+                            }
+                        }
+                    }.allowsHitTesting(false)
+                }
+        } else { ink.bar }
+    }
+}
+
+struct WindowName: View {
+    @Environment(\.ink) private var ink
+    var title: String
+
+    var body: some View {
+        HStack(spacing: 8) {
+            if ink.scheme == .light {
+                Text("✿").font(.title2).foregroundStyle(Color(hex: "ffc1df")).accessibilityHidden(true)
+                Text(title).font(.custom("TimesNewRomanPSMT", size: 21, relativeTo: .headline))
+                    .tracking(1.2).foregroundStyle(.white)
+            } else { Text(title).bold().foregroundStyle(ink.text) }
+        }.lineLimit(1)
     }
 }
 

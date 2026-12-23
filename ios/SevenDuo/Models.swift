@@ -188,7 +188,7 @@ func outgoingText(_ input: String) throws -> String {
 }
 
 enum TerminalTheme: String, CaseIterable {
-    case classic, sakura, amber, ice, oled
+    case remilia, classic, sakura, amber, ice, oled
 
     var title: String { self == .oled ? "OLED" : rawValue.capitalized }
 }
@@ -248,5 +248,74 @@ struct Panels {
         first = primary
         second = secondary
         mode = secondary.isEmpty ? .terminal : layout
+    }
+}
+
+struct CommandTip: Identifiable {
+    let id: String
+    let detail: String
+    let example: String
+    let opens: Bool
+    var input: String { id == "/roll" ? "/roll 6" : id }
+
+    init(_ command: String, _ detail: String, _ example: String = "", opens: Bool = false) {
+        id = command
+        self.detail = detail
+        self.example = example
+        self.opens = opens
+    }
+
+    typealias Section = (title: String, tips: [CommandTip])
+    static let sections: [Section] = [
+        ("Global chat", [
+            .init("/flip", "Your phone picks heads or tails, 50/50. Send the result to global chat.", "flips a coin: heads"),
+            .init("/roll", "Roll dice in chat. Use /roll 6 for a six-sided die or /roll alone for 1–100.", "/roll 6  →  rolls 4 (1-6)"),
+            .init("/shrug", "Post a shrug by itself or after your message.", "/shrug gg  →  gg ¯\\_(ツ)_/¯"),
+            .init("/r", "Reply to a selected message or name a speaker. Also /reply.", "/r ~iris game tonight?"),
+            .init("/react", "Toggle a reaction on the selected or latest message. Pick 1–5 in order.", "1 😹  2 🤍  3 👍  4 😮  5 🔥"),
+            .init("//", "Send a literal slash instead of running a command.", "//help  →  /help")
+        ]),
+        ("Arcade", [
+            .init("/play", "Open the game list. Also /games. Star a favorite or use a room code for SALOON, SPIDERTAG, RadOps or RadZombies.", "/play saloon 4NHVM", opens: true),
+            .init("/draw", "Seven Draw. Call higher or lower. Get seven hits before two misses. Offline.", opens: true),
+            .init("/daily", "Today's Glowbug puzzle. Keep a streak going. Resets at midnight UTC.", opens: true),
+            .init("/glow", "Slide to collect every light. Resume your saved puzzle or try another of 24 boards.", opens: true)
+        ]),
+        ("BeetleGame", [
+            .init("/cd", "Check cooldown timers before you hunt or claim. Also /cooldowns.", opens: true),
+            .init("/inventory", "See your beetles, items, level and XP. Also /inv.", opens: true),
+            .init("/claim", "Try to catch a beetle when the timer is ready."),
+            .init("/hunt", "Run a hunt and see your rewards."),
+            .init("/ubc", "Claim UBC cheese. Also /cheese."),
+            .init("/junk", "Use the Junk Faucet. Also /faucet."),
+            .init("/trophy", "View your trophy shelf or add a handle for theirs. Also /beetle.", "/trophy ~iris")
+        ]),
+        ("People & history", [
+            .init("/who", "See recent speakers. Tap Join beside an available game to open its invite.", opens: true),
+            .init("/find", "Search loaded chat by text or handle. Clear the search to see all messages.", "/find ~iris", opens: true),
+            .init("/older", "Load an earlier page of chat."),
+            .init("/mute", "Hide a speaker on this phone.", "/mute ~iris"),
+            .init("/unmute", "Show a speaker again.", "/unmute ~iris"),
+            .init("/muted", "See muted speakers and tap a name to unmute.", opens: true)
+        ]),
+        ("Your terminal", [
+            .init("/theme", "Preview Remilia, Classic, Sakura, Amber, Ice and OLED. Change chat size or hide timestamps.", "/theme amber", opens: true),
+            .init("/presence", "Show your public 7CLI tag on 777 with on. Hide it with off.", "/presence off"),
+            .init("/logout", "Ask to sign out of 777 on this phone.")
+        ]),
+        ("Web games", Arcade.allCases.filter { $0.url != nil }.map {
+            CommandTip("/play " + $0.rawValue, "Open " + $0.title + " in the in-app browser.")
+        })
+    ]
+
+    static func matching(_ query: String) -> [Section] {
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !term.isEmpty else { return sections }
+        return sections.compactMap { section in
+            let tips = section.tips.filter { tip in
+                [section.title, tip.id, tip.detail, tip.example].contains { $0.localizedCaseInsensitiveContains(term) }
+            }
+            return tips.isEmpty ? nil : (section.title, tips)
+        }
     }
 }

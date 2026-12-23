@@ -174,6 +174,41 @@ private final class Mock: URLProtocol, @unchecked Sendable {
         let s = Session(client: client, restore: false)
         s.preview()
         precondition(s.demo && s.messages.count == 15)
+        let tips = CommandTip.matching("  ").flatMap(\.tips)
+        precondition(Set(tips.map(\.id)).count == tips.count)
+        precondition(Set(tips.filter(\.opens).map(\.id)) == ["/play", "/draw", "/daily", "/glow", "/cd", "/inventory", "/who", "/find", "/muted", "/theme"])
+        for (query, expected) in [("  CoIn ", "/flip"), ("dice", "/roll"), ("/cheese", "/ubc"),
+                                  ("bitcorn survivors", "/play bitcornsurvivors"), ("SALoon", "/play saloon"),
+                                  ("//help", "//"), ("🤍", "/react"), ("streak", "/daily")] {
+            precondition(CommandTip.matching(query).flatMap(\.tips).contains { $0.id == expected })
+        }
+        precondition(CommandTip.matching("nothing-matches-this").isEmpty)
+        for game in Arcade.allCases where game.url != nil {
+            precondition(tips.contains { $0.id == "/play " + game.rawValue && !$0.opens })
+        }
+        s.query = "saloon"
+        s.draft = "/help dice"
+        await s.submit()
+        precondition(s.showHelp && s.helpQuery == "dice" && s.query == "saloon" && s.draft.isEmpty)
+        s.showHelp = false
+        s.query = ""
+        s.draft = "save this"
+        s.insertCommand("/help")
+        await s.submit()
+        precondition(s.showHelp && s.helpQuery.isEmpty && s.draft == "save this")
+        s.showHelp = false
+        s.insertCommand("/play saloon")
+        precondition(s.draft == "/play saloon " && s.hasParkedDraft && s.arcade == nil)
+        s.draft = ""
+        precondition(s.draft == "save this")
+        let coin = try outgoingText("/flip")
+        precondition(["flips a coin: heads", "flips a coin: tails"].contains(coin))
+        let dieInput = tips.first { $0.id == "/roll" }!.input
+        precondition(dieInput == "/roll 6")
+        let die = try outgoingText(dieInput)
+        precondition((1...6).contains { die == "rolls \($0) (1-6)" })
+        let shrug = try outgoingText("/shrug gg")
+        precondition(shrug == "gg ¯\\_(ツ)_/¯")
         s.draft = "/theme"
         await s.submit()
         precondition(s.showTheme && s.draft.isEmpty)
@@ -458,6 +493,6 @@ private final class Mock: URLProtocol, @unchecked Sendable {
         live.cancel()
         await live.value
         q.check()
-        print("PASS · Seven Draw, rooms, themes, Daily Glow, streaks, Arcade, Glowbug, BeetleGame, layouts, preview, search, unread count, mute, shortcut drafts, sign-in retry, token rotation, 401, gap recovery, history, replies, reactions and logout")
+        print("PASS · Guide, Seven Draw, rooms, themes, Daily Glow, streaks, Arcade, Glowbug, BeetleGame, layouts, preview, search, unread count, mute, shortcut drafts, sign-in retry, token rotation, 401, gap recovery, history, replies, reactions and logout")
     }
 }

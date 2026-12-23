@@ -67,7 +67,7 @@ struct ArcadeView: View {
             }
         }
         .font(.subheadline.monospaced()).foregroundStyle(ink.text)
-        .tint(ink.accent).background(ink.bg.ignoresSafeArea()).preferredColorScheme(.dark)
+        .tint(ink.accent).background(ink.bg.ignoresSafeArea()).preferredColorScheme(ink.scheme)
     }
 
     private func row(_ item: Arcade) -> some View {

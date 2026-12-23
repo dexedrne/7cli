@@ -35,7 +35,9 @@ On the Duo, message times use the space beneath the system status area. Hold a l
 
 ## Appearance
 
-Enter `/theme` for a live preview of Classic, Sakura, Amber, Ice and OLED. Switch directly with `/theme amber` or another theme name. Choose compact, standard or large chat text and toggle timestamps. Settings stay on this device.
+Classic is the default dark terminal. Use `/theme remilia` for silver panels, cobalt prompts and a starry title bar. Enter `/theme` to compare Classic, Remilia, Sakura, Amber, Ice and OLED. Switch directly with `/theme amber` or another theme name. Choose compact, standard or large chat text and toggle timestamps. Settings stay on this device.
+
+<img src="screens/remilia-chat.png" width="100%" alt="Remilia theme with a silver chat window and cobalt prompt on an unfolded Duo">
 
 ## Arcade
 
@@ -89,11 +91,32 @@ Open **… → BeetleGame** or tap `/cd` to see your level, XP, beetle count, in
 
 Hold a chat line and choose **Trophy shelf** to see that speaker’s shelf. If the preview is blocked, try the browser link. If your account lacks BeetleGame permission, sign out and sign back in to request access. After a connection failure, refresh the panel before trying an action again.
 
-## Commands
+## Command guide
+
+<img src="screens/guide.png" width="100%" alt="Unfolded 7CLI guide with the optional Remilia theme and a local coin flip preview">
+
+Tap your handle, choose **… → Command guide**, or send `/help` to open the guide on your phone. Search by command, game, emoji or topic. Try `/help dice`, `/help saloon` or `/help cheese`. This search stays separate from your chat search.
+
+On a wide display, select a command from the index to see the details beside it. Try `/help flip` or `/help dice` for a local preview. The preview stays on your phone. Sending the command draws a fresh result.
+
+**Open** takes you to a screen. **Insert** prepares the command. Edit the prompt and press Send to run it. Tapping a row never posts to chat or claims a reward.
+
+### What everyone sees
+
+| You type | Example result in global chat |
+| --- | --- |
+| `/flip` | `flips a coin: heads` or `flips a coin: tails` |
+| `/roll 6` | `rolls 4 (1-6)` |
+| `/shrug gg` | `gg ¯\_(ツ)_/¯` |
+| `//help` | `/help` as a normal message |
+
+The phone generates the coin toss and dice roll. Each side of the coin has a 50% chance. A plain `/roll` uses 1–100. The maximum is limited to 2–1,000,000.
+
+### Chat shortcuts
 
 Tap the magnifying glass or the `/find` shortcut to search by text or handle without changing your draft. Hold a match and choose **Show in chat** to read it in context. Use **Search older** to include an earlier page. While you read older messages, the down arrow counts new lines that match your search and mutes.
 
-Tap a message to reply. Hold to copy, react or mute the sender. Your handle opens the command list. The ellipsis menu also controls layout, public presence and sign-out.
+Tap a message to reply. Hold to copy, react or mute the sender. The ellipsis menu also controls layout, public presence and sign-out.
 
 | Input | Result |
 | --- | --- |
@@ -102,7 +125,7 @@ Tap a message to reply. Hold to copy, react or mute the sender. Your handle open
 | `/glow` | Resume Glowbug |
 | `/daily` | Play today’s puzzle |
 | `/theme [name]` | Preview styles or set a theme |
-| `/help` | Open the command list |
+| `/help [topic]` | Open or search the command guide |
 | `/r [~name] text` or `/reply` | Reply to a selected line, the named user, or the last visible message from someone else |
 | `/react [~name] 1–5` | Toggle 😹 🤍 👍 😮 🔥 in that order |
 | `/mute ~name` or `/unmute ~name` | Hide or restore a speaker on this phone. Open `/muted` to see and undo mutes. |
@@ -130,4 +153,4 @@ swiftc -swift-version 6 -parse-as-library SevenDuo/Models.swift SevenDuo/Arcade.
 xcodebuild -project SevenDuo.xcodeproj -scheme SevenDuo -configuration Debug -destination 'generic/platform=iOS Simulator' build
 ```
 
-The checks use an in-memory account and a mock network transport. Simulator Debug launch arguments include `-demo` with optional `-draw`, `-glow`, `-daily`, `-styles` or `-arcade` and one optional layout override from `-terminal`, `-flex` or `-book`.
+The checks use an in-memory account and a mock network transport. Simulator Debug launch arguments include `-demo` with optional `-guide`, `-draw`, `-glow`, `-daily`, `-styles` or `-arcade` and one optional layout override from `-terminal`, `-flex` or `-book`.

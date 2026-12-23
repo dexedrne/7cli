@@ -10,6 +10,7 @@ import SafariServices
         if CommandLine.arguments.contains("-demo") {
             let preview = Session(restore: false)
             preview.preview()
+            if CommandLine.arguments.contains("-guide") { preview.showHelp = true }
             if CommandLine.arguments.contains("-draw") { preview.arcade = .draw }
             if CommandLine.arguments.contains("-daily") { preview.arcade = .daily }
             if CommandLine.arguments.contains("-styles") { preview.showTheme = true }
@@ -48,7 +49,7 @@ import SafariServices
             .tint(ink.accent)
             .background(ink.bg.ignoresSafeArea())
             .environment(\.ink, ink)
-            .preferredColorScheme(.dark)
+            .preferredColorScheme(ink.scheme)
             .onChange(of: session.theme) { UserDefaults.standard.set(session.theme.rawValue, forKey: "terminalTheme") }
             .onChange(of: session.login?.id) { browser = session.login }
             .sheet(item: $browser) { ticket in

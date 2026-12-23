@@ -55,6 +55,7 @@ final class Session {
     var theme = TerminalTheme(rawValue: UserDefaults.standard.string(forKey: "terminalTheme") ?? "") ?? .classic
     var showTheme = false
     var showHelp = false
+    var helpQuery = ""
     var showWho = false
     var arcade: Arcade?
     var room: GameRoom?
@@ -175,6 +176,7 @@ final class Session {
         fetching = false
         showTheme = false
         showHelp = false
+        helpQuery = ""
         showWho = false
         arcade = nil
         room = nil
@@ -439,7 +441,9 @@ final class Session {
             if name.isEmpty { showTheme = true }
             else if let choice = TerminalTheme(rawValue: name) { theme = choice }
             else { error = "Choose " + TerminalTheme.allCases.map(\.rawValue).joined(separator: ", "); return }
-        case "/help": showHelp = true
+        case "/help":
+            helpQuery = rest
+            showHelp = true
         case "/who", "/muted": showWho = true
         case "/mute", "/unmute":
             let name = rest.lowercased().replacing(/^[@~]/, with: "")
