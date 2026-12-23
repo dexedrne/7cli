@@ -54,6 +54,7 @@ final class Session {
     var query = ""
     var showHelp = false
     var showWho = false
+    var arcade: Arcade?
     var showBeetle = false
     private(set) var game = BeetlePanel()
     var confirmLogout = false
@@ -171,6 +172,7 @@ final class Session {
         fetching = false
         showHelp = false
         showWho = false
+        arcade = nil
         showBeetle = false
         game = BeetlePanel()
         cursor = nil
@@ -396,6 +398,18 @@ final class Session {
         var target = standalone ? nil : selected
         var body = line
         switch command {
+        case "/games", "/play", "/glow":
+            let name = rest.trimmingCharacters(in: .whitespaces).lowercased()
+            guard let choice = Arcade(rawValue: name.isEmpty ? (command == "/glow" ? "glow" : "games") : name),
+                  command != "/glow" || name.isEmpty else {
+                error = "Use /play to see the game list."
+                return
+            }
+            guard !demo || choice.url == nil else {
+                error = "Use /glow offline. Web games need a live session."
+                return
+            }
+            arcade = choice
         case "/trophy", "/beetle":
             guard !game.busy else { return }
             showShelf(rest.isEmpty ? handle ?? "" : rest)

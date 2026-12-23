@@ -112,6 +112,27 @@ private final class Mock: URLProtocol, @unchecked Sendable {
         precondition(narrow.mode == .terminal && narrow.first.minX == 110 && narrow.first.maxX == screen.width)
         let outside = Panels(screen, division: CGRect(x: 0, y: 1100, width: 626, height: 40), preference: .auto)
         precondition(outside.first.size == screen && outside.mode == .terminal)
+        for (i, board) in GlowRun.boards.enumerated() {
+            precondition(board.components(separatedBy: "/").map { $0.count } == [6, 6, 6, 6, 6, 6])
+            precondition(board.filter { $0 == "@" }.count == 1)
+            var run = GlowRun(level: i)
+            let start = run.position
+            let path = run.solution()
+            precondition(!path.isEmpty)
+            for turn in path { run.slide(turn) }
+            precondition(run.cleared && run.moves == path.count)
+            run.slide(.up)
+            precondition(run.moves == path.count)
+            var restored = GlowRun(saved: run.save)
+            precondition(restored.cleared && restored.position == run.position && restored.level == i)
+            for _ in path { restored.undo() }
+            precondition(restored.position == start && restored.moves == 0)
+        }
+        var blocked = GlowRun()
+        blocked.slide(.left)
+        precondition(blocked.moves == 0 && GlowRun(saved: "-3/bad").level == 0)
+        precondition(Arcade.allCases.compactMap(\.url).count == 6)
+        precondition(Arcade.saloon.url?.host == "saloon.cards")
         let q = Mock.responses
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [Mock.self]
@@ -120,6 +141,20 @@ private final class Mock: URLProtocol, @unchecked Sendable {
         let s = Session(client: client, restore: false)
         s.preview()
         precondition(s.demo && s.messages.count == 15)
+        s.draft = "half written"
+        s.reply = s.messages.last
+        for command in ["/play", "/games", "/glow", "/play glow"] {
+            s.insertCommand(command)
+            await s.submit()
+            precondition(s.arcade == (command.contains("glow") ? .glow : .games))
+            precondition(s.reply?.id == "15" && s.draft == "half written")
+            s.arcade = nil
+        }
+        for invalid in ["/play https://example.org", "/play saloon", "/glow now"] {
+            s.draft = invalid
+            await s.submit()
+            precondition(s.arcade == nil && s.error != nil && s.draft == invalid)
+        }
         s.draft = "/claim"
         await s.submit()
         precondition(s.showBeetle && s.game.note?.contains("Offline preview") == true)
@@ -229,6 +264,12 @@ private final class Mock: URLProtocol, @unchecked Sendable {
         precondition(s.messages.map(\.id) == ["9","10"] && s.messages.last?.date != nil)
         await s.refresh(older: true)
         precondition(s.messages.map(\.id) == ["8","9","10"] && s.cursor == nil)
+        for game in Arcade.allCases where game.url != nil {
+            s.draft = "/play " + game.rawValue
+            await s.submit()
+            precondition(s.arcade == game && s.draft.isEmpty && game.url?.scheme == "https")
+            s.arcade = nil
+        }
         let now = Date.now
         precondition(BeetleStatus.remaining(until: now.addingTimeInterval(3601.1), now: now) == "1:00:02")
         precondition(BeetleStatus.remaining(until: now, now: now) == "ready")
@@ -357,6 +398,6 @@ private final class Mock: URLProtocol, @unchecked Sendable {
         live.cancel()
         await live.value
         q.check()
-        print("PASS · BeetleGame, layouts, preview, search, unread count, mute, shortcut drafts, sign-in retry, token rotation, 401, gap recovery, history, replies, reactions and logout")
+        print("PASS · Arcade, Glowbug, BeetleGame, layouts, preview, search, unread count, mute, shortcut drafts, sign-in retry, token rotation, 401, gap recovery, history, replies, reactions and logout")
     }
 }

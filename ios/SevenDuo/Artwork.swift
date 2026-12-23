@@ -74,6 +74,15 @@ struct Credits: View {
 }
 
 extension GeometryProxy {
+    func panels(preference: Mode) -> Panels {
+        #if DEBUG && targetEnvironment(simulator)
+        for mode in Mode.allCases where CommandLine.arguments.contains("-" + mode.rawValue.lowercased()) {
+            return Panels(size, division: nil, preference: mode)
+        }
+        #endif
+        return Panels(size, division: activeFold, preference: preference)
+    }
+
     var statusEdge: StatusEdge? {
         if #available(iOS 27.1, *), activeFold == nil {
             return StatusEdge.edge(in: size, regions: reservedRegions(kind: .occlusion).map(\.frame))

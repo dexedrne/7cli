@@ -10,6 +10,8 @@ import SafariServices
         if CommandLine.arguments.contains("-demo") {
             let preview = Session(restore: false)
             preview.preview()
+            if CommandLine.arguments.contains("-glow") { preview.arcade = .glow }
+            if CommandLine.arguments.contains("-arcade") { preview.arcade = .games }
             return preview
         }
         #endif
@@ -73,7 +75,7 @@ import SafariServices
     }
 }
 
-private struct Browser: UIViewControllerRepresentable {
+struct Browser: UIViewControllerRepresentable {
     let url: URL
     func makeUIViewController(context: Context) -> SFSafariViewController {
         SFSafariViewController(url: url)

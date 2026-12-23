@@ -2,6 +2,7 @@ import SwiftUI
 
 struct BeetleView: View {
     let session: Session
+    @State private var playing = false
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -52,6 +53,10 @@ struct BeetleView: View {
                                 Image(systemName: "chevron.right")
                             }.frame(minHeight: 44)
                         }.disabled(game.busy || session.demo)
+                        Button { playing = true } label: {
+                            Label("Play Glowbug while you wait", systemImage: "gamecontroller.fill")
+                                .frame(maxWidth: .infinity, minHeight: 48).background(Ink.bar)
+                        }.foregroundStyle(Ink.cyan)
                         if let inventory = game.status?.inventory {
                             Text("/inventory").foregroundStyle(Ink.dim)
                             if inventory.isEmpty { Text("Empty").foregroundStyle(Ink.dim) }
@@ -70,6 +75,7 @@ struct BeetleView: View {
         .font(.system(.subheadline, design: .monospaced))
         .foregroundStyle(Ink.white).background(Ink.bg).tint(Ink.green)
         .preferredColorScheme(.dark)
+        .fullScreenCover(isPresented: $playing) { ArcadeView(game: .glow, offline: session.demo) }
     }
 
     private func actionRow(_ action: BeetleAction, now: Date) -> some View {

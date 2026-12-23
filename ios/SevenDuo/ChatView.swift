@@ -14,7 +14,7 @@ struct ChatView: View {
 
     var body: some View {
         GeometryReader { proxy in
-            let panes = layout(proxy)
+            let panes = proxy.panels(preference: preference)
             let terminal = panes.mode == .terminal
             let matches = session.displayedMessages
             let controls = terminal ? panes.first : panes.second
@@ -78,6 +78,9 @@ struct ChatView: View {
                 }
             }
         }
+        .fullScreenCover(item: $session.arcade) { game in
+            ArcadeView(game: game, offline: session.demo)
+        }
         .sheet(isPresented: $session.showBeetle) { BeetleView(session: session) }
         .sheet(isPresented: $session.showHelp) { commands }
         .sheet(isPresented: $session.showWho) {
@@ -89,15 +92,6 @@ struct ChatView: View {
         }
     }
 
-    private func layout(_ proxy: GeometryProxy) -> Panels {
-        #if DEBUG && targetEnvironment(simulator)
-        for mode in Mode.allCases where CommandLine.arguments.contains("-" + mode.rawValue.lowercased()) {
-            return Panels(proxy.size, division: nil, preference: mode)
-        }
-        #endif
-        return Panels(proxy.size, division: proxy.activeFold, preference: preference)
-    }
-
     private func toolbar(_ mode: Mode, width: CGFloat) -> some View {
         HStack(spacing: 8) {
             Text("7CLI").bold()
@@ -105,6 +99,9 @@ struct ChatView: View {
             Spacer()
             Text(session.demo ? "[preview]" : (session.status == nil ? "[\(mode.rawValue.lowercased())]" : "[retrying]"))
                 .foregroundStyle(session.demo || session.status != nil ? Ink.pink : Ink.green)
+            Button { choose("/play") } label: {
+                Image(systemName: "gamecontroller.fill").foregroundStyle(Ink.cyan).frame(width: 44, height: 44)
+            }.accessibilityLabel("Play games")
             Button { openingSearch = true } label: {
                 Image(systemName: "magnifyingglass").frame(width: 44, height: 44)
             }.accessibilityLabel("Search loaded chat")
@@ -331,7 +328,7 @@ struct ChatView: View {
     }
 
     private var shortcuts: some View {
-        let keys = ["/help", "/r", "/react", "/cd", "/who", "/find", "/roll", "/flip", "/older", "/claim", "/hunt", "/ubc", "/junk", "/trophy"]
+        let keys = ["/play", "/r", "/help", "/react", "/cd", "/who", "/find", "/roll", "/flip", "/older", "/claim", "/hunt", "/ubc", "/junk", "/trophy"]
         return ViewThatFits(in: .horizontal) {
             shortcutRow(keys, count: 8)
             shortcutRow(keys, count: 4)
@@ -364,6 +361,9 @@ struct ChatView: View {
     private func choose(_ command: String) {
         session.showHelp = false
         switch command {
+        case "/play", "/glow":
+            typing = false
+            session.arcade = command == "/glow" ? .glow : .games
         case "/find":
             if session.query.isEmpty { openingSearch = true } else { searching = true }
         case "/cd", "/inventory": Task { await session.beetle() }
@@ -413,6 +413,7 @@ struct ChatView: View {
 
     private var commands: some View {
         let rows = [
+            ("/play", "arcade · /games"), ("/glow", "Glowbug · offline"),
             ("/r", "[~user] message"), ("/react", "[~user] 1–5   😹 🤍 👍 😮 🔥"),
             ("/who", "recent speakers"), ("/find", "search loaded chat"), ("/older", "earlier messages"),
             ("/cd", "BeetleGame · /cooldowns"), ("/inventory", "items · /inv"),

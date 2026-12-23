@@ -33,6 +33,15 @@ On the Duo, message times use the space beneath the system status area. Hold a l
 
 **… → Layout** lets you try a split on a flat display. A real fold takes priority. Auto uses SwiftUI’s active division region, including its position and width. Book needs space for two columns. A narrow window falls back to the compact terminal. If the system keyboard covers the lower pane, the prompt moves beside the visible chat. Your draft and reply target stay in memory as the layout changes.
 
+## Arcade
+
+Tap the controller or enter `/play` to open the arcade. You can also use `/games`. Choosing a game from the toolbar keeps your unfinished reply in chat.
+
+- `/glow` opens Glowbug, a solo puzzle you can also play from the BeetleGame cooldown panel or offline preview. Swipe or tap an arrow to slide until you hit a wall. Pick up every light. Par is the fewest moves possible. Hint highlights the first move of a shortest route from your current position. Tap the board number to switch puzzles or see your best scores.
+- `/play saloon`, `/play radtap`, `/play radzombies`, `/play radpayne`, `/play shitbox` and `/play spidertag` open the live game sites in an in-app Safari window. Tap Done to return. Web games need internet and are disabled in the offline preview.
+
+Glowbug saves your current board and personal bests on this device across accounts. Switching boards starts the selected board over. No moves or scores go to chat, 777 or BeetleGame. Web games handle their own sign-in and saves. 7CLI never appends a chat token or handle to a game link.
+
 ## BeetleGame
 
 Open **… → BeetleGame** or tap `/cd` to see your level, XP, beetle count, inventory and live cooldown timers. Tap a ready action to run it once. Type a command and press Send for the same action. Game commands stay out of global chat. The offline preview uses sample numbers and disables actions.
@@ -57,6 +66,8 @@ Tap a message to reply. Hold to copy, react or mute the sender. The green handle
 
 | Input | Result |
 | --- | --- |
+| `/play [game]` or `/games` | Open the arcade or launch a game by name |
+| `/glow` | Resume Glowbug |
 | `/help` | Open the command list |
 | `/r [~name] text` or `/reply` | Reply to a selected line, the named user, or the last visible message from someone else |
 | `/react [~name] 1–5` | Toggle 😹 🤍 👍 😮 🔥 in that order |
@@ -80,9 +91,9 @@ Presence defaults to off. Chat reads and posts go to RemiliaNET. The app sends r
 Run in this directory with the Xcode toolchain selected.
 
 ```sh
-swiftc -swift-version 6 -parse-as-library SevenDuo/Models.swift SevenDuo/Beetle.swift SevenDuo/Client.swift SevenDuo/Session.swift Tests/Contracts.swift -o /tmp/7cli-check
+swiftc -swift-version 6 -parse-as-library SevenDuo/Models.swift SevenDuo/Arcade.swift SevenDuo/Beetle.swift SevenDuo/Client.swift SevenDuo/Session.swift Tests/Contracts.swift -o /tmp/7cli-check
 /tmp/7cli-check
 xcodebuild -project SevenDuo.xcodeproj -scheme SevenDuo -configuration Debug -destination 'generic/platform=iOS Simulator' build
 ```
 
-The checks use an in-memory account and a mock network transport. Simulator Debug launch arguments include `-demo` and one optional layout override from `-terminal`, `-flex` or `-book`.
+The checks use an in-memory account and a mock network transport. Simulator Debug launch arguments include `-demo` with optional `-glow` or `-arcade` and one optional layout override from `-terminal`, `-flex` or `-book`.
