@@ -36,6 +36,9 @@ public final class Offline extends Terminal {
             return new JSONObject().put("token","bearer").put("cliToken",JSONObject.NULL);
         }
         if (url.endsWith("/cli/logout")) { logouts++; return new JSONObject(); }
+        if (url.endsWith("/api/where")) {
+            return new JSONObject("{\"where\":{\"bob\":[{\"tag\":\"Layer\",\"name\":\"Layer 777\",\"colour\":\"#1f7fdc\",\"url\":\"https://remilia.sevensevenseven.net/\",\"join\":\"?room=4NHVM\",\"doing\":\"Wave 7\",\"party\":[2,4]}]}}");
+        }
         check("bearer".equals(auth), "access token");
         if (body != null) {
             check("9".equals(body.getString("reply_to_id")) && "hello".equals(body.getString("text")), "reply");
@@ -69,6 +72,13 @@ public final class Offline extends Terminal {
             check(token.equals("local") && "bob".equals(author(messages.get(0))), "null token and author fallback");
             check(text(messages.get(0),"text","").isEmpty() && lines.getChildCount() == 3, "media row");
             check(media(new JSONObject()) == null, "empty link");
+            try {
+                check(joinURL(new JSONObject("{\"url\":\"https://game.test/\",\"join\":\"?room=4NHVM\",\"party\":[1,2]}")) != null, "valid same-origin joinURL");
+                check(joinURL(new JSONObject("{\"url\":\"https://game.test/\",\"join\":\"?room=FULL1\",\"party\":[2,2]}")) == null, "full party hides joinURL");
+                check(joinURL(new JSONObject("{\"url\":\"https://game.test/\",\"join\":\"https://evil.test/?room=x\"}")) == null, "cross-origin joinURL rejected");
+                check(joinURL(new JSONObject("{\"url\":\"https://game.test/\",\"join\":\"//evil.test/x\"}")) == null, "protocol-relative joinURL rejected");
+                check("Wave 7 (2/4) 5m".equals(richMeta(new JSONObject("{\"doing\":\"Wave 7\",\"party\":[2,4],\"since\":1000}"), 301_000L)), "richMeta formats doing, party, and since");
+            } catch (JSONException e) { throw new AssertionError(e); }
             input.setText("/r");
             submit();
             check(reply == messages.get(0), "skip self");
