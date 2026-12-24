@@ -9,6 +9,7 @@ import { clearSession, loadSession, saveSession, sessionPath } from '../lib/sess
 import { browserCommand, firstUrlIn, mediaOf, osc8, renderImage, shortMediaLabel } from '../lib/media.mjs';
 import { MODES, avoidedStats, evaluate, exportFilters, importFilters, loadPrefs, noteAvoided, prefsPath, savePrefs } from '../lib/filter.mjs';
 import { appendLog, checkUpdate, defaultLogPath, sendNotify } from '../lib/extras.mjs';
+import { DEFAULT_CLIENT_ID, DiscordBridge } from '../lib/discord-rpc.mjs';
 
 const VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
 
@@ -67,6 +68,17 @@ function gameLinks(game) {
   const link = joinURL(game);
   if (!link) return badge;
   return badge + ' ' + (NO_COLOR ? 'Join ' + link : osc8(link, cyan('Join')));
+}
+
+function richMeta(game) {
+  const bits = [];
+  if (game.doing) bits.push(sanitize(game.doing).replace(/\s+/g, ' ').trim());
+  if (Array.isArray(game.party) && game.party.length === 2) bits.push(`(${game.party[0]}/${game.party[1]})`);
+  if (typeof game.since === 'number') {
+    const m = Math.floor((Date.now() - game.since) / 60_000);
+    if (m >= 1) bits.push(m < 60 ? `${m}m` : `${Math.floor(m / 60)}h`);
+  }
+  return bits.length ? dim(` · ${bits.join(' ')}`) : '';
 }
 
 function wrapText(text, firstWidth, width) {
@@ -159,12 +171,14 @@ async function main() {
     console.log([
       `7cli v${VERSION} — terminal client for remilia.net global chat (777.network)`,
       '',
-      'Usage: 7cli [--images] [--notify] [--log] [--no-presence] [--update] [--logout] [--help]',
+      'Usage: 7cli [--images] [--notify] [--log] [--rpc] [--rpc-id <id>] [--no-presence] [--update] [--logout] [--help]',
       '',
       'Options:',
       '  --images          Auto-preview incoming images inline in the terminal',
       '  --notify          Desktop notifications on mentions, replies, and alert words',
       '  --log             Append chat lines to ~/.local/share/7cli/chat.log',
+      '  --rpc             Mirror your live 777.network game status to local Discord',
+      '  --rpc-id <id>     Discord Application ID (or set DISCORD_CLIENT_ID)',
       '  --no-presence     Hide your 7CLI tag and do not report live presence',
       '  --update          Check GitHub for a newer release and exit',
       '  --logout          Sign out and remove saved session',
@@ -177,6 +191,8 @@ async function main() {
       '  SEVENCLI_LOG          Path to chat log file',
       '  SEVENCLI_NO_PRESENCE  Set to 1 to disable presence by default',
       '  SEVENCLI_IMAGES       Set to 1 to auto-preview images by default',
+      '  SEVENCLI_RPC          Set to 1 to enable Discord Rich Presence by default',
+      '  DISCORD_CLIENT_ID     Override the Discord Application ID for --rpc',
       '  NO_COLOR              Disable ANSI colors',
     ].join('\n'));
     return;
@@ -192,6 +208,9 @@ async function main() {
 
   let presenceOn = !args.includes('--no-presence') && !args.includes('--silent') && process.env.SEVENCLI_NO_PRESENCE !== '1';
   let autoImages = args.includes('--images') || process.env.SEVENCLI_IMAGES === '1';
+  const rpcIdIdx = args.indexOf('--rpc-id');
+  const rpcClientId = (rpcIdIdx >= 0 && args[rpcIdIdx + 1]) || process.env.DISCORD_CLIENT_ID || DEFAULT_CLIENT_ID;
+  let rpcOn = args.includes('--rpc') || process.env.SEVENCLI_RPC === '1';
 
   if (args.includes('--logout')) {
     const s = loadSession(file);
@@ -255,7 +274,7 @@ async function main() {
     '/claim', '/hunt', '/ubc', '/cheese', '/junk', '/faucet', '/cd', '/cooldowns',
     '/mute', '/unmute', '/muted', '/block', '/unblock', '/peek', '/filter', '/pause',
     '/mute-files', '/export', '/import', '/alert', '/bell', '/notify', '/log',
-    '/presence', '/roll', '/flip', '/shrug', '/logout', '/quit',
+    '/presence', '/rpc', '/roll', '/flip', '/shrug', '/logout', '/quit',
   ];
 
   const numById = new Map();
@@ -566,6 +585,13 @@ async function main() {
 
   const pingTimer = setInterval(() => { if (presenceOn) void hub.ping(session.cliToken); }, 60_000);
   const tagTimer = setInterval(() => { void refreshTags(); }, 45_000);
+  const rpc = new DiscordBridge({
+    handle: session.handle,
+    clientId: rpcClientId,
+    hubUrl: HUB_URL,
+    log: (m) => writeLine(dim(`  [rpc] ${m}`)),
+  });
+  if (rpcOn) rpcOn = rpc.start();
 
   let exiting = false;
   async function shutdown(code = 0) {
@@ -573,6 +599,7 @@ async function main() {
     exiting = true;
     clearInterval(pingTimer);
     clearInterval(tagTimer);
+    rpc.stop();
     chat.stop();
     rl.close();
     if (presenceOn) await hub.leave(session.cliToken).catch(() => {});
@@ -649,6 +676,7 @@ async function main() {
         '',
         bold('  Session:'),
         '  /presence [on|off]     Toggle live 7CLI tag and user count',
+        '  /rpc [on|off]          Toggle local Discord Rich Presence',
         '  /logout | /quit        Sign out | leave chat and clear 7CLI tag',
         '',
       ].join('\n'));
@@ -663,7 +691,7 @@ async function main() {
       const handles = await refreshTags();
       const active = (handles || []).filter(h => tagsByHandle.get(h)?.length);
       if (!active.length) writeLine(dim('  No live tags for recent chatters right now.'));
-      else writeLine(active.map(h => `  ${nameColor(h, h === session.handle)} ${tagsByHandle.get(h).map(gameLinks).join(' ')}`).join('\n'));
+      else writeLine(active.map(h => `  ${nameColor(h, h === session.handle)} ${tagsByHandle.get(h).map(p => `${gameLinks(p)}${richMeta(p)}`).join(' ')}`).join('\n'));
       return;
     }
     if (text === '/presence' || text === '/presence on' || text === '/presence off') {
@@ -674,6 +702,18 @@ async function main() {
         writeLine(green('  Presence on (7CLI tag and live count active).'));
       } else {
         writeLine(dim('  Presence off (7CLI tag hidden, not counted).'));
+      }
+      return;
+    }
+    if (text === '/rpc' || text === '/rpc on' || text === '/rpc off') {
+      const want = text === '/rpc on' ? true : text === '/rpc off' ? false : !rpcOn;
+      if (want) {
+        rpcOn = rpc.start();
+        if (rpcOn) writeLine(green('  Discord Rich Presence on.'));
+      } else {
+        rpc.stop();
+        rpcOn = false;
+        writeLine(dim('  Discord Rich Presence off.'));
       }
       return;
     }
@@ -705,7 +745,7 @@ async function main() {
       const h = uM[1].toLowerCase();
       const r = await hub.where([h]);
       const live = r.ok && Array.isArray(r.data?.where?.[h]) ? r.data.where[h] : [];
-      const badges = live.filter(p => p?.tag).map(gameLinks).join(' ');
+      const badges = live.filter(p => p?.tag).map(p => `${gameLinks(p)}${richMeta(p)}`).join(' ');
       const hubLink = `${HUB_URL.replace(/\/$/, '')}/u/${encodeURIComponent(h)}`;
       const rnLink = `${SITE_URL}/~${encodeURIComponent(h)}`;
       writeLine(`  ${nameColor(h, h === session.handle)} ${badges || dim('(offline)')}\n  ${dim('777:')} ${osc8(hubLink, cyan(hubLink), NO_COLOR)}\n  ${dim('rn: ')} ${osc8(rnLink, cyan(rnLink), NO_COLOR)}`);
