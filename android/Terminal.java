@@ -45,6 +45,8 @@ public class Terminal extends Activity {
     JSONObject login, reply;
     boolean preview, active, busy;
     List<JSONObject> messages = new ArrayList<>();
+    Map<String, List<JSONObject>> tags = new HashMap<>();
+    long nextTagsAt;
     String find = "";
 
     @Override public void onCreate(Bundle saved) {
@@ -312,6 +314,16 @@ public class Terminal extends Activity {
         view.post(() -> { if (follow) view.scrollTo(0, lines.getHeight()); });
     }
 
+    static final String[][] GAMES = {
+        {"Layer 777", "https://remilia.sevensevenseven.net/"},
+        {"SPIDERTAG", "https://spidertag.vyvanse.beer/"},
+        {"SALOON", "https://saloon.cards/"},
+        {"RadZombies", "https://radzombies.vyvanse.beer/"},
+        {"RadPayne", "https://radpayne.vyvanse.beer/"},
+        {"RADTAP", "https://radtap.vyvanse.beer/"},
+        {"SHITBOX", "https://shitbox.vyvanse.beer/"},
+    };
+
     void render() {
         lines.removeAllViews();
         search.setVisibility(find.isEmpty() ? View.GONE : View.VISIBLE);
@@ -320,7 +332,17 @@ public class Terminal extends Activity {
         for (JSONObject m: messages) authors.put(text(m,"id",""),author(m));
         for (JSONObject m: messages) {
             String name = author(m);
-            String prefix = "~" + name + ": ";
+            String keyName = name.toLowerCase(Locale.ROOT);
+            List<JSONObject> userTags = tags.get(keyName);
+            JSONObject firstTag = null;
+            String tagText = "";
+            if (userTags != null) {
+                for (JSONObject g : userTags) {
+                    String tg = cleanText(text(g, "tag", ""));
+                    if (!tg.isEmpty()) { firstTag = g; tagText = "[" + tg + "] "; break; }
+                }
+            }
+            String prefix = tagText + "~" + name + ": ";
             String body = text(m, "text", "");
             if (body.isEmpty()) body = "[attachment]";
             String parent = text(m,"reply_to_id","");
@@ -328,7 +350,11 @@ public class Terminal extends Activity {
             if (!(prefix+body).toLowerCase(Locale.ROOT).contains(find)) continue;
             SpannableString line = new SpannableString(prefix + body);
             int tint = name.equals(handle) ? GREEN : new int[]{PINK,CYAN,0xffffc960,0xffd999ff}[name.hashCode() & 3];
-            line.setSpan(new ForegroundColorSpan(tint), 0, prefix.length(), 0);
+            if (!tagText.isEmpty()) {
+                int tagColor = parseHexColor(text(firstTag, "colour", ""), CYAN);
+                line.setSpan(new ForegroundColorSpan(tagColor), 0, tagText.length(), 0);
+            }
+            line.setSpan(new ForegroundColorSpan(tint), tagText.length(), prefix.length(), 0);
             TextView v = label("", WHITE);
             v.setText(line);
             v.setOnClickListener(x -> select(m));
@@ -350,8 +376,63 @@ public class Terminal extends Activity {
 
     void help() {
         new AlertDialog.Builder(this).setTitle("7CLI · Sneed (~777)")
-            .setMessage("Tap a line or type /r [~user] message to reply.\n//text · send a literal slash\n/find words · filter chat\n/find · clear filter\n/who · recent speakers\n/logout · leave this session")
+            .setMessage("Tap a line or type /r [~user] message to reply.\n//text · send a literal slash\n/find words · filter chat\n/find · clear filter\n/who · recent speakers, tags and Join links\n/play · open 777.network games\n/logout · leave this session")
             .setPositiveButton("Close", null).setNegativeButton(preview ? "Exit preview" : "Sign out", (d,i) -> leave()).show();
+    }
+
+    void showWho() {
+        TreeSet<String> speakers = new TreeSet<>();
+        for (JSONObject m : messages) speakers.add(author(m).toLowerCase(Locale.ROOT));
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        list.setBackgroundColor(BG);
+        list.setPadding(dp(8), dp(8), dp(8), dp(8));
+        long nowMs = System.currentTimeMillis();
+        if (speakers.isEmpty()) {
+            list.addView(label("No recent speakers.", DIM));
+        } else {
+            for (String h : speakers) {
+                List<JSONObject> userTags = tags.get(h);
+                if (userTags == null || userTags.isEmpty()) {
+                    list.addView(label("~" + h, WHITE));
+                    continue;
+                }
+                for (JSONObject g : userTags) {
+                    String tg = cleanText(text(g, "tag", ""));
+                    String meta = richMeta(g, nowMs);
+                    StringBuilder rowText = new StringBuilder();
+                    rowText.append("~").append(h);
+                    if (!tg.isEmpty()) rowText.append(" [").append(tg).append("]");
+                    if (!meta.isEmpty()) rowText.append(" · ").append(meta);
+                    TextView tv = label(rowText.toString(), WHITE);
+                    if (!tg.isEmpty()) {
+                        int tagStart = h.length() + 2;
+                        int tagEnd = tagStart + tg.length() + 2;
+                        SpannableString sp = new SpannableString(rowText.toString());
+                        sp.setSpan(new ForegroundColorSpan(parseHexColor(text(g, "colour", ""), CYAN)), tagStart, tagEnd, 0);
+                        tv.setText(sp);
+                    }
+                    list.addView(tv);
+                    URI join = joinURL(g);
+                    if (join != null) {
+                        String gName = cleanText(text(g, "name", tg.isEmpty() ? "game" : tg));
+                        list.addView(action("Join " + gName + " ↗", () -> open(Uri.parse(join.toASCIIString()))));
+                    }
+                }
+            }
+        }
+        scroll.addView(list);
+        new AlertDialog.Builder(this).setTitle("Recent speakers").setView(scroll)
+            .setPositiveButton("Close", null).show();
+    }
+
+    void showPlay() {
+        String[] names = new String[GAMES.length];
+        for (int i = 0; i < GAMES.length; i++) names[i] = GAMES[i][0];
+        new AlertDialog.Builder(this).setTitle("Play on 777.network")
+            .setItems(names, (d, i) -> open(Uri.parse(GAMES[i][1])))
+            .setNegativeButton("Close", null).show();
     }
 
     void leave() {
@@ -373,6 +454,8 @@ public class Terminal extends Activity {
         token = handle = access = null;
         find = "";
         messages.clear();
+        tags.clear();
+        nextTagsAt = 0;
         home();
         schedule(0);
         if (old != null) worker.execute(() -> {
@@ -411,10 +494,9 @@ public class Terminal extends Activity {
                 find = text.substring(5).trim().toLowerCase(Locale.ROOT);
                 render();
             } else if (text.equals("/who")) {
-                TreeSet<String> speakers = new TreeSet<>();
-                for (JSONObject m: messages) speakers.add("~"+author(m));
-                new AlertDialog.Builder(this).setTitle("Recent speakers").setMessage(String.join("\n", speakers))
-                    .setPositiveButton("Close",null).show();
+                showWho();
+            } else if (text.equals("/play")) {
+                showPlay();
             } else { notice("Unknown command. Try /help."); return; }
             input.setText("");
             return;
@@ -484,9 +566,46 @@ public class Terminal extends Activity {
             refreshing = true;
             run(() -> {
                 List<JSONObject> sorted = page(request(null));
+                Map<String, List<JSONObject>> nextTags = null;
+                long nowMs = System.currentTimeMillis();
+                if (nowMs >= nextTagsAt && !sorted.isEmpty()) {
+                    nextTagsAt = nowMs + 30_000L;
+                    try {
+                        TreeSet<String> hs = new TreeSet<>();
+                        for (JSONObject m : sorted) {
+                            String h = author(m).toLowerCase(Locale.ROOT);
+                            if (h.matches("^[a-z0-9_.-]{1,40}$")) hs.add(h);
+                        }
+                        if (!hs.isEmpty()) {
+                            JSONArray arr = new JSONArray();
+                            int count = 0;
+                            for (String h : hs) { if (count++ >= 200) break; arr.put(h); }
+                            JSONObject res = call(HUB + "/api/where", new JSONObject().put("handles", arr), null);
+                            JSONObject where = res.optJSONObject("where");
+                            if (where != null) {
+                                nextTags = new HashMap<>();
+                                Iterator<String> keys = where.keys();
+                                while (keys.hasNext()) {
+                                    String k = keys.next();
+                                    JSONArray games = where.optJSONArray(k);
+                                    if (games == null) continue;
+                                    List<JSONObject> list = new ArrayList<>();
+                                    for (int i = 0; i < games.length(); i++) {
+                                        JSONObject g = games.optJSONObject(i);
+                                        if (g != null) list.add(g);
+                                    }
+                                    if (!list.isEmpty()) nextTags.put(k.toLowerCase(Locale.ROOT), list);
+                                }
+                            }
+                        }
+                    } catch (Exception ignored) {}
+                }
+                final Map<String, List<JSONObject>> loadedTags = nextTags;
                 String snapshot = sorted.toString();
                 return () -> {
-                    if (!snapshot.equals(rendered)) {
+                    boolean changed = !snapshot.equals(rendered);
+                    if (loadedTags != null) { tags = loadedTags; changed = true; }
+                    if (changed) {
                         rendered = snapshot;
                         messages = sorted;
                         render();
